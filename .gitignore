@@ -1,0 +1,38 @@
+# Build & Gradle
+.gradle/
+.kotlin/
+build/
+*/build/
+.cxx/
+captures/
+target/
+releases/
+
+# IDE & Editors
+.idea/
+.vscode/
+*.iml
+*.swp
+*~
+
+# Local config & Secrets
+local.properties
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+keystore.properties
+
+# Artifacts & Logs
+*.apk
+*.aab
+*.log
+*.hprof
+hs_err_pid*.log
+replay_pid*.log
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini

@@ -1,0 +1,429 @@
+package com.slereader.ui
+
+import com.slereader.core.reader.MockCardBackend
+import com.slereader.core.reader.MockCardReader
+import com.slereader.core.reader.MockSle4442CardState
+import com.slereader.core.reader.ReaderDevice
+import com.slereader.core.storage.I18nCatalog
+import com.slereader.core.storage.I18nResourceSource
+import com.slereader.core.storage.TagDumpFormat
+import com.slereader.ui.platform.AppSettings
+import com.slereader.ui.platform.AppThemeMode
+import com.slereader.ui.platform.OpenedBinFile
+import com.slereader.ui.platform.PlatformBridge
+import com.slereader.ui.state.ReplaceMode
+import com.slereader.ui.state.ReplacePadMode
+import com.slereader.ui.state.SearchMode
+import com.slereader.ui.state.SleAppState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SleAppStateTest {
+
+    private class FakePlatformBridge : PlatformBridge {
+        var savedSettings = AppSettings(theme = AppThemeMode.DARK, language = "en")
+        val savedFiles = mutableListOf<Triple<String, String, ByteArray>>()
+        override val supportsReaderHardware: Boolean = true
+        override suspend fun pickBinToOpen(): OpenedBinFile? = null
+        override suspend fun pickBinToSave(defaultFileName: String, bytes: ByteArray): String? = null
+        override suspend fun pickFileToSave(
+            defaultFileName: String,
+            extension: String,
+            dialogTitle: String,
+            bytes: ByteArray,
+        ): String {
+            savedFiles += Triple(defaultFileName, extension, bytes)
+            return "/tmp/$defaultFileName"
+        }
+        override fun loadSettings(): AppSettings = savedSettings
+        override fun saveSettings(settings: AppSettings) {
+            savedSettings = settings
+        }
+        override fun formatTimestamp(epochMs: Long): String = "00:00:00"
+    }
+
+    private val testCatalog = I18nCatalog(
+        source = object : I18nResourceSource {
+            private val map = mapOf(
+                "en" to """{"btn.auth_psc":"Authenticate PIN","menu.language":"Language","msg.psc_required":"PIN authentication required first.","msg.no_changes":"No changes to write.","msg.theme_changed":"Theme changed","msg.confirm_protection_text":"Confirm?"}""",
+                "es" to """{"btn.auth_psc":"Autenticar PIN","menu.language":"Idioma","msg.psc_required":"Se requiere autenticar PIN.","msg.no_changes":"Sin cambios.","msg.theme_changed":"Tema cambiado","msg.confirm_protection_text":"¿Confirmar?"}""",
+                "it" to """{"btn.auth_psc":"Autentica PIN","menu.language":"Lingua","msg.psc_required":"È prima necessaria l'autenticazione PIN.","msg.no_changes":"Nessuna modifica da scrivere.","msg.theme_changed":"Tema cambiato","msg.confirm_protection_text":"Confermare?"}""",
+            )
+            override fun discoverLanguages(): List<String> = listOf("en", "es", "it")
+            override fun readLanguageJson(langCode: String): String? = map[langCode]
+        },
+        initialLanguage = "en",
+    )
+
+    @Test
+    fun connect_read_auth_edit_and_protect_confirmation_flow() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val mock4442 = MockSle4442CardState()
+        val reader = MockCardReader(mock4442)
+        val bridge = FakePlatformBridge()
+
+        val state = SleAppState(reader, testCatalog, bridge, scope)
+        assertEquals(1, state.sessionState.readers.size)
+
+        state.connectReader()
+        assertTrue(state.sessionState.isConnected)
+
+        state.readCard()
+        assertNotNull(state.sessionState.snapshot)
+        assertFalse(state.sessionState.isAuthenticated)
+
+        // Wrong 00 00 00 fails in UI state too
+        state.pscInput = "00 00 00"
+        state.authenticatePsc()
+        assertFalse(state.sessionState.isAuthenticated)
+        assertEquals(2, state.sessionState.snapshot?.securityMemory?.attemptsRemaining)
+
+        // Correct FF FF FF authenticates
+        state.pscInput = "FF FF FF"
+        state.authenticatePsc()
+        assertTrue(state.sessionState.isAuthenticated)
+
+        // Edit byte 32 (page 2) and byte 48 (page 3) -> writeSinglePage(48) preserves byte 32 dirty
+        state.updateByteHex(32, "4A")
+        state.updateByteHex(48, "5B")
+        assertEquals(setOf(32, 48), state.dirtyIndices)
+        state.writeSinglePage(48)
+        assertEquals(setOf(32), state.dirtyIndices)
+        assertEquals(0x5B.toByte(), mock4442.mainMemory[48])
+
+        // Differential write commits remaining dirty byte 32
+        state.writeChanges()
+        assertTrue(state.dirtyIndices.isEmpty())
+        assertEquals(0x4A.toByte(), mock4442.mainMemory[32])
+
+        // Protection requires confirmation dialog before executing
+        state.togglePendingProtection(5)
+        state.requestProtectBits()
+        assertTrue(state.showProtectConfirmDialog)
+        assertFalse(mock4442.isAddressProtected(5))
+
+        state.confirmProtectBits()
+        assertFalse(state.showProtectConfirmDialog)
+        assertTrue(mock4442.isAddressProtected(5))
+
+        assertEquals("en", state.currentLanguage)
+        assertEquals("Authenticate PIN", state.tr("btn.auth_psc"))
+
+        // Language switching updates active translations and persists setting
+        state.setLanguage("it")
+        assertEquals("it", state.currentLanguage)
+        assertEquals("Autentica PIN", state.tr("btn.auth_psc"))
+        assertEquals("it", bridge.savedSettings.language)
+
+        state.setTheme(AppThemeMode.LIGHT)
+        assertEquals(AppThemeMode.LIGHT, bridge.savedSettings.theme)
+        assertEquals("it", bridge.savedSettings.language)
+    }
+
+    @Test
+    fun reader_selection_persists_across_refresh_and_locks_when_connected() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val r1 = ReaderDevice("r1", "Generic CCID Reader")
+        val r2 = ReaderDevice("r2", "ACS ACR39U ICC Reader")
+        val reader = MockCardReader(
+            readers = listOf(r1, r2),
+            handlerByReaderId = mapOf(
+                r1.id to MockCardBackend.Sle4442(MockSle4442CardState()),
+                r2.id to MockCardBackend.Sle4442(MockSle4442CardState()),
+            ),
+        )
+        val state = SleAppState(reader, testCatalog, FakePlatformBridge(), scope)
+
+        // Default prefers ACS reader
+        assertEquals(r2, state.selectedReader)
+
+        // Selecting another reader persists across refreshReaders()
+        state.selectReader(r1)
+        assertEquals(r1, state.selectedReader)
+        state.refreshReaders()
+        assertEquals(r1, state.selectedReader)
+
+        // Connect uses selectedReader and blocks changing selection while connected
+        state.connectReader()
+        assertEquals(r1, state.sessionState.connectedReader)
+        state.selectReader(r2)
+        assertEquals(r1, state.selectedReader)
+    }
+
+    @Test
+    fun last_attempt_authentication_requires_double_confirmation_before_sending_apdu() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val mock4442 = MockSle4442CardState(initialErrorCounter = 0x01u)
+        val reader = MockCardReader(mock4442)
+        val state = SleAppState(reader, testCatalog, FakePlatformBridge(), scope)
+
+        state.connectReader()
+        state.readCard()
+        assertEquals(1, state.sessionState.snapshot?.securityMemory?.attemptsRemaining)
+
+        // First call to authenticatePsc() must NOT send VERIFY_PSC; opens step 1 confirmation
+        val apdusBefore = reader.transmittedApdus.size
+        state.pscInput = "00 00 00"
+        state.authenticatePsc()
+        assertEquals(1, state.lastAttemptConfirmStep)
+        assertEquals(apdusBefore, reader.transmittedApdus.size)
+        assertEquals(0x01u.toUByte(), mock4442.errorCounter)
+
+        // Step 1 advances to step 2 and still must NOT send VERIFY_PSC
+        state.confirmLastAttemptStep1()
+        assertEquals(2, state.lastAttemptConfirmStep)
+        assertEquals(apdusBefore, reader.transmittedApdus.size)
+        assertEquals(0x01u.toUByte(), mock4442.errorCounter)
+
+        // Cancel clears confirmation cleanly without burning the last attempt
+        state.cancelLastAttemptConfirmation()
+        assertEquals(0, state.lastAttemptConfirmStep)
+        assertEquals(0x01u.toUByte(), mock4442.errorCounter)
+
+        // Re-try with correct PIN through both confirmation steps
+        state.pscInput = "FF FF FF"
+        state.authenticatePsc()
+        assertEquals(1, state.lastAttemptConfirmStep)
+        state.confirmLastAttemptStep1()
+        assertEquals(2, state.lastAttemptConfirmStep)
+        state.confirmLastAttemptStep2()
+
+        assertEquals(0, state.lastAttemptConfirmStep)
+        assertTrue(state.sessionState.isAuthenticated)
+        assertEquals(3, state.sessionState.snapshot?.securityMemory?.attemptsRemaining)
+    }
+
+    @Test
+    fun dump_tag_exports_all_supported_formats_via_platform_bridge() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val mock4442 = MockSle4442CardState()
+        val reader = MockCardReader(mock4442)
+        val bridge = FakePlatformBridge()
+        val state = SleAppState(reader, testCatalog, bridge, scope)
+
+        state.connectReader()
+        state.readCard()
+
+        for (format in TagDumpFormat.entries) {
+            state.dumpTag(format)
+        }
+
+        assertEquals(TagDumpFormat.entries.size, bridge.savedFiles.size)
+        assertEquals(
+            listOf("sle4442_dump.bin", "sle4442_dump.hex", "sle4442_dump.json", "sle4442_dump.txt"),
+            bridge.savedFiles.map { it.first },
+        )
+        assertEquals(256, bridge.savedFiles[0].third.size)
+        assertTrue(bridge.savedFiles[1].third.decodeToString().contains(":00000001FF"))
+        assertTrue(bridge.savedFiles[2].third.decodeToString().contains("\"cardType\": \"SLE4442\""))
+        assertTrue(bridge.savedFiles[3].third.decodeToString().contains("editsle"))
+    }
+
+    @Test
+    fun disconnect_clears_pending_confirmation_dialogs_and_auth_error_shows_modal() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val mock4442 = MockSle4442CardState()
+        val reader = MockCardReader(mock4442)
+        val state = SleAppState(reader, testCatalog, FakePlatformBridge(), scope)
+
+        state.connectReader()
+        state.readCard()
+
+        // Failed auth surfaces modal error so mobile users on Card tab see it immediately
+        state.pscInput = "00 00 00"
+        state.authenticatePsc()
+        assertNotNull(state.alertDialogMessage)
+        state.dismissAlert()
+
+        // Valid auth -> open change PSC confirmation -> disconnect must dismiss pending dialog
+        state.pscInput = "FF FF FF"
+        state.authenticatePsc()
+        state.pscInput = "11 22 33"
+        state.requestChangePsc()
+        assertTrue(state.showChangePscConfirmDialog)
+
+        state.disconnectReader()
+        assertFalse(state.showChangePscConfirmDialog)
+        assertFalse(state.showProtectConfirmDialog)
+        assertFalse(state.showWriteConfirmDialog)
+        assertEquals(0, state.lastAttemptConfirmStep)
+    }
+
+    @Test
+    fun search_supports_single_byte_hex_pattern_and_ascii_string_navigation() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val mock4442 = MockSle4442CardState()
+        // Seed known pattern at 0x20 ("ADMIN") and 0x40 ("admin"), plus byte 0x7B at 0x60 and 0x65
+        "ADMIN".encodeToByteArray().copyInto(mock4442.mainMemory, destinationOffset = 0x20)
+        "admin".encodeToByteArray().copyInto(mock4442.mainMemory, destinationOffset = 0x40)
+        mock4442.mainMemory[0x60] = 0x7B
+        mock4442.mainMemory[0x65] = 0x7B
+
+        val state = SleAppState(MockCardReader(mock4442), testCatalog, FakePlatformBridge(), scope)
+        state.connectReader()
+        state.readCard()
+
+        // Single byte HEX search
+        state.updateSearchMode(SearchMode.HEX)
+        state.updateSearchQuery("7B")
+        assertFalse(state.searchFormatError)
+        assertTrue(state.searchMatches.contains(0x60..0x60))
+        assertTrue(state.searchMatches.contains(0x65..0x65))
+
+        // Invalid odd hex nibble flags format error
+        state.updateSearchQuery("7B1")
+        assertTrue(state.searchFormatError)
+        assertTrue(state.searchMatches.isEmpty())
+
+        // Case-insensitive ASCII search matches both "ADMIN" and "admin"
+        state.updateSearchMode(SearchMode.ASCII)
+        state.updateSearchQuery("ADMIN")
+        assertEquals(listOf(0x20..0x24, 0x40..0x44), state.searchMatches)
+        assertEquals(0, state.activeSearchMatchIndex)
+        state.nextSearchMatch()
+        assertEquals(1, state.activeSearchMatchIndex)
+        assertEquals(0x40..0x44, state.activeSearchMatchRange)
+
+        // Select active match selects 0x40..0x44 for quick replacement
+        state.selectActiveSearchMatch()
+        assertEquals((0x40..0x44).toSet(), state.selectedIndices)
+
+        // Case-sensitive ASCII search matches only exact "ADMIN"
+        state.toggleSearchCaseSensitive()
+        assertEquals(listOf(0x20..0x24), state.searchMatches)
+    }
+
+    @Test
+    fun multi_cell_selection_replaces_with_string_padding_and_skips_protected_bytes() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val mock4442 = MockSle4442CardState()
+        // Protect address 0x11 (byte 2, bit 1 -> 0 = protected on SLE4442)
+        mock4442.protectionMemory[0x11 / 8] = (0xFF and (1 shl (0x11 % 8)).inv()).toByte()
+        assertTrue(mock4442.isAddressProtected(0x11))
+
+        val state = SleAppState(MockCardReader(mock4442), testCatalog, FakePlatformBridge(), scope)
+        state.connectReader()
+        state.readCard()
+
+        // Range selection 0x30..0x37 (8 cells) -> replace with "CIAO" + Pad Space (0x20)
+        state.selectSingleCell(0x30)
+        state.selectRangeTo(0x37)
+        assertEquals(8, state.selectedIndices.size)
+
+        state.replaceMode = ReplaceMode.ASCII
+        state.replacePadMode = ReplacePadMode.SPACE
+        state.replaceInput = "CIAO"
+        val written = state.applyReplaceToSelection(repeatFill = false)
+        assertEquals(8, written)
+        assertContentEquals(
+            "CIAO    ".encodeToByteArray(),
+            state.editableMemory!!.copyOfRange(0x30, 0x38),
+        )
+
+        // Selection spanning protected byte 0x11 (0x10..0x13) skips 0x11 and writes remaining 3 cells
+        val origProtectedVal = mock4442.mainMemory[0x11]
+        state.selectSingleCell(0x10)
+        state.selectRangeTo(0x13)
+        state.replacePadMode = ReplacePadMode.NONE
+        state.replaceInput = "XYZ"
+        val writtenSkippingProt = state.applyReplaceToSelection(repeatFill = false)
+        assertEquals(3, writtenSkippingProt)
+        assertEquals('X'.code.toByte(), state.editableMemory!![0x10])
+        assertEquals(origProtectedVal, state.editableMemory!![0x11])
+        assertEquals('Y'.code.toByte(), state.editableMemory!![0x12])
+        assertEquals('Z'.code.toByte(), state.editableMemory!![0x13])
+    }
+
+    @Test
+    fun write_changes_confirmation_allows_pre_write_backup_dump_before_committing() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val mock4442 = MockSle4442CardState()
+        mock4442.mainMemory[0x20] = 0x11
+        val bridge = FakePlatformBridge()
+        val state = SleAppState(MockCardReader(mock4442), testCatalog, bridge, scope)
+
+        state.connectReader()
+        state.readCard()
+        state.pscInput = "FF FF FF"
+        state.authenticatePsc()
+
+        // Edit byte 0x20 in UI buffer (not yet written to card)
+        state.updateByteHex(0x20, "99")
+        assertEquals(0x11.toByte(), mock4442.mainMemory[0x20])
+        assertEquals(listOf("0x0020: 11 -> 99"), state.dirtyChangeLines())
+
+        // Requesting write opens confirmation dialog without writing yet
+        state.requestWriteChanges()
+        assertTrue(state.showWriteConfirmDialog)
+        assertNull(state.preWriteBackupSavedPath)
+        assertEquals(0x11.toByte(), mock4442.mainMemory[0x20])
+
+        // Triggering pre-write backup saves the untouched card memory (0x11 at 0x20)
+        state.dumpPreWriteBackup(TagDumpFormat.BIN)
+        assertEquals("/tmp/sle4442_backup_pre_write.bin", state.preWriteBackupSavedPath)
+        assertEquals(1, bridge.savedFiles.size)
+        assertEquals(0x11.toByte(), bridge.savedFiles.single().third[0x20])
+        assertTrue(state.showWriteConfirmDialog)
+
+        // Confirming write commits 0x99 to the card and closes dialog
+        state.confirmWriteChanges()
+        assertFalse(state.showWriteConfirmDialog)
+        assertEquals(0x99.toByte(), mock4442.mainMemory[0x20])
+        assertTrue(state.dirtyIndices.isEmpty())
+    }
+
+    @Test
+    fun dump_tag_exports_edited_memory_and_reload_protection_preserves_auth_and_edits() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val mock4442 = MockSle4442CardState()
+        mock4442.mainMemory[0x20] = 0x0A
+        mock4442.mainMemory[0x21] = 0x0B
+        val bridge = FakePlatformBridge()
+        val state = SleAppState(MockCardReader(mock4442), testCatalog, bridge, scope)
+
+        state.connectReader()
+        state.readCard()
+        state.pscInput = "FF FF FF"
+        state.authenticatePsc()
+        assertTrue(state.sessionState.isAuthenticated)
+
+        // Tokenized 0xA 0xB hex search matches [0x0A, 0x0B] at 0x20..0x21
+        state.updateSearchMode(SearchMode.HEX)
+        state.updateSearchQuery("0xA 0xB")
+        assertFalse(state.searchFormatError)
+        assertEquals(listOf(0x20..0x21), state.searchMatches)
+
+        // Edit byte 0x30 without writing to card -> dumpTag exports edited byte 0x77
+        state.updateByteHex(0x30, "77")
+        state.dumpTag(TagDumpFormat.BIN)
+        assertEquals(0x77.toByte(), bridge.savedFiles.last().third[0x30])
+
+        // reloadProtectionMap must keep authentication AND pending dirty edits intact
+        state.reloadProtectionMap()
+        assertTrue(state.sessionState.isAuthenticated)
+        assertEquals(setOf(0x30), state.dirtyIndices)
+        assertEquals(0x77.toByte(), state.editableMemory!![0x30])
+
+        // UI scale persists in settings
+        state.updateUiScale(1.15f)
+        assertEquals(1.15f, bridge.savedSettings.uiScale)
+    }
+}

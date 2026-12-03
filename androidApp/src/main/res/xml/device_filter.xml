@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- USB Smart Card CCID class (0x0B = 11) -->
+    <usb-device class="11" />
+    <!-- ACS (Advanced Card Systems Ltd, e.g. ACR38 / ACR39U) -->
+    <usb-device vendor-id="1839" />
+</resources>

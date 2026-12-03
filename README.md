@@ -1,0 +1,95 @@
+# editsle
+
+Cross-platform Kotlin Multiplatform / Compose Multiplatform tool for reading, inspecting, editing, and dumping Infineon synchronous smart cards (**SLE4442 / SLE5542** and **SLE4428**) on Desktop (Linux, Windows, macOS) and Android (USB Host OTG).
+
+## Supported Cards & Transports
+
+| Card | Main Memory | Protection Memory | PSC (PIN) | Status |
+|---|---|---|---|---|
+| SLE4442 / SLE5542 | 256 B (`0x00..0xFF`) | 32 bits (`0x00..0x1F`) | 3 bytes, 3-attempt error counter | Full read, safe PIN check, auth, change PIN, write, OTP protect |
+| SLE4428 | 1024 B (`0x000..0x3FF`) | 1024 bits (1 bit/byte) | 2 bytes, 8-attempt error counter (`0x03FD..0x03FF`) | Read, auth, write, OTP protect, change PIN (security area guarded) |
+| SLE5528 | 1024 B | — | 2 bytes | Disabled pending physical reader framing verification |
+
+- **Desktop**: PC/SC via `javax.smartcardio` (tested with ACS ACR39U; prefers ACS/ACR readers automatically).
+- **Android**: Direct USB Host CCID bulk transfers over OTG (`AndroidUsbCcidReader`).
+- **Offline / Safe Testing**: Built-in in-memory mock reader (`Settings -> Mock Reader (Safe Test)`) and offline `.bin` dump viewer.
+
+## Repository Layout
+
+- `:core` — Card drivers (`Sle4442Card`, `Sle4428Card`), ACS pseudo-APDU codec, ATR detector, ISO/IEC 7816-10 decoder, dump codecs (`.bin`, `.hex`, `.json`, `.txt`), session manager, i18n catalog, and mock reader.
+- `:reader-desktop` — JVM PC/SC adapter (`javax.smartcardio`).
+- `:ui` — Shared Compose Multiplatform UI, memory editor engine (search, multi-cell selection, bulk replace/pad), themes, and dialogs.
+- `:desktopApp` — Compose Desktop entrypoint and native packaging (`.deb`, `.exe`, `.msi`, `.dmg`).
+- `:androidApp` — Android USB Host OTG app and Storage Access Framework (SAF) file I/O.
+- `i18n/` — Localization catalogs (`en`, `es`, `fr`, `ge`, `it`, `pt`, `tr`).
+- `docs/PROTOCOL.md` — Memory layout, ACS pseudo-APDU reference, and safety invariants.
+
+## Prerequisites
+
+- **JDK 21** (with `jlink`/`jpackage` if building native desktop installers).
+- **Linux**: `pcscd`, `libpcsclite1`, and a CCID driver (`libccid` or `libacsccid`) with `pcscd` running:
+  ```bash
+  sudo systemctl enable --now pcscd
+  ```
+  Building `.deb` packages also requires `fakeroot` and `binutils`.
+- **Android**: Android SDK (`compileSdk 37`, `minSdk 26`) via `ANDROID_HOME` or `local.properties` (`sdk.dir=...`).
+
+## Quick Start
+
+```bash
+git clone https://github.com/Lotverp/editsle.git
+cd editsle
+```
+
+### Desktop
+
+```bash
+./gradlew :desktopApp:run
+```
+
+On Windows, use `.\gradlew.bat :desktopApp:run`.
+
+### Android
+
+```bash
+./gradlew :androidApp:installDebug
+```
+
+Connect a CCID reader via USB OTG and grant the Android USB permission prompt.
+
+### Safe Testing Without Physical Cards
+
+1. Launch the app and enable **Settings -> Mock Reader (Safe Test)**.
+2. Select `ACS ACR39U ICC Reader [Mock]`, click **Connect**, then **Read Card**.
+3. Default mock PSC is `FF FF FF` (SLE4442). You can test authentication, editing, search/replace (`Ctrl+F`), OTP protection, PIN change, and exports (`.bin`, `.hex`, `.json`, `.txt`) without risking real cards.
+
+## Safety Guarantees
+
+- **No blind `SW1=90` authentication**: SLE4442 authentication always re-reads security memory (`FF B1 00 00 04`) and requires both `EC == 0x07` and cleartext PSC match, eliminating false positives on `00 00 00`.
+- **Error-counter lock guard**: `VERIFY` is never transmitted when `EC == 0`. When 1 attempt remains, the UI requires a two-step confirmation with explicit acknowledgement before sending `VERIFY`.
+- **Read-only PIN inspection**: `Obtain PIN` reads security memory without sending `VERIFY` and never consumes attempts.
+- **Write & security-area protection**: Writes require verified authentication, reject OTP-protected addresses, and block generic writes/protection on SLE4428 addresses `1021..1023` (`0x03FD..0x03FF`).
+- **Pre-write backup**: The write confirmation dialog shows byte-level diffs and allows saving a pre-modification backup dump before committing changes.
+
+## Testing
+
+```bash
+./gradlew check
+```
+
+Runs JVM unit tests across `:core`, `:reader-desktop`, `:ui`, `:desktopApp` and Android Lint on `:androidApp`.
+
+## Building Release Packages
+
+| Target | Command | Output |
+|---|---|---|
+| Linux `.deb` | `./gradlew :desktopApp:packageReleaseDeb` | `desktopApp/build/compose/binaries/main-release/deb/` |
+| Windows `.exe` / `.msi` | `.\gradlew.bat :desktopApp:packageReleaseExe :desktopApp:packageReleaseMsi` | `desktopApp/build/compose/binaries/main-release/{exe,msi}/` |
+| macOS `.dmg` | `./gradlew :desktopApp:packageReleaseDmg` | `desktopApp/build/compose/binaries/main-release/dmg/` |
+| Android `.apk` | `./gradlew :androidApp:assembleRelease` | `androidApp/build/outputs/apk/release/` |
+
+To sign release Android APKs with your own keystore, set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in the environment.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
