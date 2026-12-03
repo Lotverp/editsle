@@ -104,7 +104,7 @@ class SleAppState(
     var activeTab by mutableStateOf(SleTab.CARD)
     var themeMode by mutableStateOf(initialSettings.theme)
         private set
-    var uiScale by mutableStateOf(initialSettings.uiScale.coerceIn(0.85f, 1.5f))
+    var uiScale by mutableStateOf(initialSettings.uiScale.coerceIn(0.5f, 2.5f))
         private set
 
     val availableLanguages: List<String> get() = catalog.availableLanguages
@@ -878,7 +878,7 @@ class SleAppState(
     }
 
     fun updateUiScale(scale: Float) {
-        uiScale = scale.coerceIn(0.85f, 1.5f)
+        uiScale = scale.coerceIn(0.5f, 2.5f)
         persistSettings()
     }
 

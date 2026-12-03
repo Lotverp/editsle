@@ -25,6 +25,11 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -70,7 +75,28 @@ fun SleMainScreen(
                                 state.requestSearchFocus()
                                 true
                             }
+                            event.type == KeyEventType.KeyDown && mod && event.key == Key.Zero -> {
+                                state.updateUiScale(1.0f)
+                                true
+                            }
                             else -> false
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.type == PointerEventType.Scroll &&
+                                    (event.keyboardModifiers.isCtrlPressed || event.keyboardModifiers.isMetaPressed)
+                                ) {
+                                    val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                                    if (deltaY != 0f) {
+                                        val step = if (deltaY < 0f) 0.05f else -0.05f
+                                        state.updateUiScale(state.uiScale + step)
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
                         }
                     },
                 color = colors.windowBg,
