@@ -116,7 +116,7 @@ class SmartCardIoReader(
 
     private fun connectWithProtocolFallback(terminal: CardTerminal): Card {
         var lastError: JavaxCardException? = null
-        for (protocol in listOf("*", "T=0", "T=1")) {
+        for (protocol in listOf("*", "T=0", "T=1", "DIRECT")) {
             try {
                 onDiagnostic("PC/SC trying terminal.connect(\"$protocol\") on '${terminal.name}'...")
                 return terminal.connect(protocol)
