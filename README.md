@@ -90,6 +90,10 @@ Runs JVM unit tests across `:core`, `:reader-desktop`, `:ui`, `:desktopApp` and 
 
 To sign release Android APKs with your own keystore, set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in the environment.
 
+## Credits
+
+`editsle` is a ground-up Kotlin Multiplatform / Compose Multiplatform rewrite inspired by [wikilift/sle-suite-pro](https://github.com/wikilift/sle-suite-pro) by Daniel Giménez. It replaces the original Python implementation with a shared Kotlin core and adds Android USB OTG support, hardened PIN verification, differential writes, search and bulk replace, pre-write backups, and multi-format dumps, while retaining and extending the base `i18n/` localization catalogs.
+
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Limited Non-Commercial License — strictly for non-commercial use. See [LICENSE](LICENSE) for full terms and copyright notices.
