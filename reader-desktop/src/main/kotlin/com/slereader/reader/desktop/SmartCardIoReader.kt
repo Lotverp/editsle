@@ -37,7 +37,14 @@ class SmartCardIoReader(
 
     override suspend fun listReaders(): List<ReaderDevice> = withContext(ioDispatcher) {
         try {
-            terminalProvider.listTerminals().mapIndexed { idx, terminal ->
+            val terminals = terminalProvider.listTerminals()
+            onDiagnostic("PC/SC enumerated ${terminals.size} reader(s): ${terminals.joinToString { it.name }}")
+            terminals.mapIndexed { idx, terminal ->
+                val cardPresent = runCatching { terminal.isCardPresent }.getOrElse { err ->
+                    onDiagnostic("PC/SC '${terminal.name}' isCardPresent check failed: ${formatExceptionDetails(err)}")
+                    false
+                }
+                onDiagnostic("PC/SC reader[$idx]: '${terminal.name}', cardPresent=$cardPresent")
                 ReaderDevice(
                     id = "${terminal.name}#$idx",
                     name = terminal.name,
@@ -45,10 +52,10 @@ class SmartCardIoReader(
             }
         } catch (e: JavaxCardException) {
             // SCARD_E_NO_READERS_AVAILABLE is reported as CardException by SunPCSC.
-            onDiagnostic("PC/SC reader enumeration note: ${e.message}")
+            onDiagnostic("PC/SC reader enumeration note: ${formatExceptionDetails(e)}")
             emptyList()
         } catch (t: Throwable) {
-            onDiagnostic("PC/SC error enumerating readers: ${t.message}")
+            onDiagnostic("PC/SC error enumerating readers: ${formatExceptionDetails(t)}")
             emptyList()
         }
     }
@@ -74,23 +81,31 @@ class SmartCardIoReader(
             )
 
         try {
-            if (!terminal.isCardPresent) {
+            val cardPresent = terminal.isCardPresent
+            onDiagnostic("PC/SC connecting to '${terminal.name}' (id=${device.id}, cardPresent=$cardPresent)")
+            if (!cardPresent) {
                 throw CardException.TransportError(
                     message = "No card inserted in the reader.",
                     messageKey = "msg.no_card_inserted",
                 )
             }
             val card = connectWithProtocolFallback(terminal)
+            val atrHex = runCatching {
+                card.atr.bytes.joinToString(" ") { "%02X".format(it) }
+            }.getOrDefault("unavailable")
+            onDiagnostic("PC/SC connected to '${terminal.name}': protocol=${card.protocol}, ATR=[$atrHex]")
             SmartCardIoConnection(card, ioDispatcher)
         } catch (e: CardException) {
             throw e
         } catch (e: CardNotPresentException) {
+            onDiagnostic("PC/SC card not present for '${terminal.name}': ${formatExceptionDetails(e)}")
             throw CardException.TransportError(
                 message = "No card inserted in the reader.",
                 messageKey = "msg.no_card_inserted",
                 cause = e,
             )
         } catch (e: JavaxCardException) {
+            onDiagnostic("PC/SC connect failed for '${terminal.name}': ${formatExceptionDetails(e)}")
             throw CardException.TransportError(
                 message = "Error connecting: ${e.message}",
                 messageKey = "msg.error_connect",
@@ -103,13 +118,29 @@ class SmartCardIoReader(
         var lastError: JavaxCardException? = null
         for (protocol in listOf("*", "T=0", "T=1")) {
             try {
+                onDiagnostic("PC/SC trying terminal.connect(\"$protocol\") on '${terminal.name}'...")
                 return terminal.connect(protocol)
             } catch (e: CardNotPresentException) {
+                onDiagnostic("PC/SC terminal.connect(\"$protocol\") reported CardNotPresentException: ${formatExceptionDetails(e)}")
                 throw e
             } catch (e: JavaxCardException) {
+                onDiagnostic("PC/SC terminal.connect(\"$protocol\") failed: ${formatExceptionDetails(e)}")
                 lastError = e
             }
         }
         throw lastError ?: JavaxCardException("Failed to connect to ${terminal.name}")
+    }
+
+    private fun formatExceptionDetails(t: Throwable): String = buildString {
+        var current: Throwable? = t
+        var depth = 0
+        while (current != null && depth < 8) {
+            if (depth > 0) append(" | caused by: ")
+            append(current::class.simpleName ?: "Throwable")
+            append(": ")
+            append(current.message ?: "<no message>")
+            current = current.cause
+            depth++
+        }
     }
 }

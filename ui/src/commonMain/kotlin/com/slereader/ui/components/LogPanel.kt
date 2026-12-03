@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,17 +44,19 @@ fun LogPanel(
             .border(1.dp, colors.protectionCellBorder)
             .padding(6.dp),
     ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            items(state.logs.size, key = { state.logs[it].id }) { index ->
-                val entry = state.logs[index]
-                LogLine(
-                    entry = entry,
-                    timestamp = state.platform.formatTimestamp(entry.timestampEpochMs),
-                    softWrap = softWrap,
-                )
+        SelectionContainer(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(state.logs.size, key = { state.logs[it].id }) { index ->
+                    val entry = state.logs[index]
+                    LogLine(
+                        entry = entry,
+                        timestamp = state.platform.formatTimestamp(entry.timestampEpochMs),
+                        softWrap = softWrap,
+                    )
+                }
             }
         }
     }

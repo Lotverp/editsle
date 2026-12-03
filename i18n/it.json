@@ -271,6 +271,7 @@
     "label.bit": "Bit",
     "log.protection_written_ok": "Protezione scritta con successo.",
     "log.error_writing_protection": "Errore scrittura protezione",
+    "btn.copy_log": "Copia log",
     "btn.clear_log": "Pulisci log",
     "msg.binary_files": "File Binari (*.bin)",
     "msg.meet_me_on": "Trovami su",
