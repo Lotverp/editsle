@@ -1,0 +1,157 @@
+package com.slereader.desktop
+
+import com.slereader.ui.platform.AppSettings
+import com.slereader.ui.platform.OpenedBinFile
+import com.slereader.ui.platform.PlatformBridge
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.awt.Desktop
+import java.awt.FileDialog
+import java.awt.Frame
+import java.io.File
+import java.io.FilenameFilter
+import java.net.URI
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+class DesktopPlatformBridge : PlatformBridge {
+    override val supportsReaderHardware: Boolean = true
+
+    private val json = Json {
+        prettyPrint = true
+        ignoreUnknownKeys = true
+    }
+
+    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
+        .withZone(ZoneId.systemDefault())
+
+    private val settingsFile: File by lazy {
+        val os = System.getProperty("os.name").lowercase()
+        val baseDir = if ("win" in os) {
+            val appData = System.getenv("APPDATA") ?: System.getProperty("user.home")
+            File(appData, "sle_suite")
+        } else {
+            File(System.getProperty("user.home"), ".config/sle_suite")
+        }
+        baseDir.mkdirs()
+        File(baseDir, "settings.json")
+    }
+
+    override suspend fun pickBinToOpen(): OpenedBinFile? = withContext(Dispatchers.Main) {
+        val dialog = FileDialog(null as Frame?, "Import .bin", FileDialog.LOAD)
+        val (dir, fileName) = try {
+            dialog.filenameFilter = FilenameFilter { _, name -> name.lowercase().endsWith(".bin") }
+            dialog.isVisible = true
+            dialog.directory to dialog.file
+        } finally {
+            dialog.dispose()
+        }
+        if (dir == null || fileName == null) return@withContext null
+        val file = File(dir, fileName)
+        if (!file.isFile) return@withContext null
+        val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+        OpenedBinFile(fileName = file.name, bytes = bytes)
+    }
+
+    override suspend fun pickBinToSave(defaultFileName: String, bytes: ByteArray): String? =
+        pickFileToSave(
+            defaultFileName = defaultFileName,
+            extension = "bin",
+            dialogTitle = "Export .bin",
+            bytes = bytes,
+        )
+
+    override suspend fun pickFileToSave(
+        defaultFileName: String,
+        extension: String,
+        dialogTitle: String,
+        bytes: ByteArray,
+    ): String? = withContext(Dispatchers.Main) {
+        val normalizedExt = extension.trimStart('.').lowercase()
+        val dialog = FileDialog(null as Frame?, dialogTitle, FileDialog.SAVE)
+        val (dir, rawName) = try {
+            dialog.file = defaultFileName
+            if (normalizedExt.isNotEmpty()) {
+                dialog.filenameFilter = FilenameFilter { _, name -> name.lowercase().endsWith(".$normalizedExt") }
+            }
+            dialog.isVisible = true
+            dialog.directory to dialog.file
+        } finally {
+            dialog.dispose()
+        }
+        if (dir == null || rawName == null) return@withContext null
+        val finalName = if (normalizedExt.isEmpty() || rawName.lowercase().endsWith(".$normalizedExt")) {
+            rawName
+        } else {
+            "$rawName.$normalizedExt"
+        }
+        val target = File(dir, finalName)
+        withContext(Dispatchers.IO) { target.writeBytes(bytes) }
+        target.absolutePath
+    }
+
+    override fun loadSettings(): AppSettings {
+        if (!settingsFile.isFile) return AppSettings(language = "en")
+        return runCatching {
+            json.decodeFromString<AppSettings>(settingsFile.readText(Charsets.UTF_8))
+        }.getOrElse { AppSettings(language = "en") }
+    }
+
+    override fun saveSettings(settings: AppSettings) {
+        runCatching {
+            settingsFile.parentFile?.mkdirs()
+            settingsFile.writeText(json.encodeToString(settings), Charsets.UTF_8)
+        }
+    }
+
+    override fun formatTimestamp(epochMs: Long): String =
+        timeFormatter.format(Instant.ofEpochMilli(epochMs))
+
+    override fun openExternalUrl(url: String) {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") return
+        Thread {
+            val openedByAwt = runCatching {
+                if (Desktop.isDesktopSupported()) {
+                    val desktop = Desktop.getDesktop()
+                    if (desktop.isSupported(Desktop.Action.BROWSE)) {
+                        desktop.browse(uri)
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+
+            if (openedByAwt) return@Thread
+
+            val os = System.getProperty("os.name").lowercase()
+            val commands: List<List<String>> = when {
+                "win" in os -> listOf(listOf("rundll32", "url.dll,FileProtocolHandler", url))
+                "mac" in os -> listOf(listOf("open", url))
+                else -> listOf(
+                    listOf("xdg-open", url),
+                    listOf("gio", "open", url),
+                )
+            }
+            for (cmd in commands) {
+                val started = runCatching {
+                    ProcessBuilder(cmd)
+                        .redirectErrorStream(true)
+                        .start()
+                    true
+                }.getOrDefault(false)
+                if (started) break
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+}
