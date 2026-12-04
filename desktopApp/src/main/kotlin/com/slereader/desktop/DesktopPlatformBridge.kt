@@ -28,16 +28,34 @@ class DesktopPlatformBridge : PlatformBridge {
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
         .withZone(ZoneId.systemDefault())
 
-    private val settingsFile: File by lazy {
+    private val baseDir: File by lazy {
         val os = System.getProperty("os.name").lowercase()
-        val baseDir = if ("win" in os) {
+        val dir = if ("win" in os) {
             val appData = System.getenv("APPDATA") ?: System.getProperty("user.home")
             File(appData, "sle_suite")
         } else {
             File(System.getProperty("user.home"), ".config/sle_suite")
         }
-        baseDir.mkdirs()
+        dir.mkdirs()
+        dir
+    }
+
+    private val settingsFile: File by lazy {
         File(baseDir, "settings.json")
+    }
+
+    private val logFile: File by lazy {
+        val logsDir = File(baseDir, "logs")
+        logsDir.mkdirs()
+        File(logsDir, "editsle.log")
+    }
+
+    override val logFilePath: String get() = logFile.absolutePath
+
+    override fun appendLogLine(line: String) {
+        runCatching {
+            logFile.appendText("$line\n")
+        }
     }
 
     override suspend fun pickBinToOpen(): OpenedBinFile? = withContext(Dispatchers.Main) {

@@ -49,6 +49,17 @@ fun LogPanel(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
             ) {
+                state.platform.logFilePath?.let { path ->
+                    item(key = "log_file_path") {
+                        Text(
+                            text = "Log file: $path",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = if (softWrap) 12.sp else 13.sp,
+                            color = colors.logDefault,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
+                }
                 items(state.logs.size, key = { state.logs[it].id }) { index ->
                     val entry = state.logs[index]
                     LogLine(

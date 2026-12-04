@@ -50,4 +50,7 @@ interface PlatformBridge {
 
     fun formatTimestamp(epochMs: Long): String
     fun openExternalUrl(url: String) {}
+
+    val logFilePath: String? get() = null
+    fun appendLogLine(line: String) {}
 }

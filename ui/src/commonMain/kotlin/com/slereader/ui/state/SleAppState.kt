@@ -224,8 +224,18 @@ class SleAppState(
             }
             .launchIn(scope)
 
+        var lastPersistedLogId = -1L
         loggerJob = logger.entries
-            .onEach { logs = it }
+            .onEach { entries ->
+                logs = entries
+                for (entry in entries) {
+                    if (entry.id > lastPersistedLogId) {
+                        val ts = platform.formatTimestamp(entry.timestampEpochMs)
+                        platform.appendLogLine("[$ts] ${entry.message.trim()}")
+                        lastPersistedLogId = entry.id
+                    }
+                }
+            }
             .launchIn(scope)
     }
 
