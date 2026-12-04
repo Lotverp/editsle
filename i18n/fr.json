@@ -9,6 +9,7 @@
     "btn.search": "Rechercher",
     "btn.write_changes": "Écrire les Changements",
     "btn.write_protection": "Écrire les Bits de Protection",
+    "btn.copy_log": "Copier le journal",
     "btn.clear_log": "Effacer le journal",
     "desc.bits": "bits",
     "desc.greater_4096": ">4096",

@@ -34,6 +34,11 @@ compose.desktop {
     application {
         mainClass = "com.slereader.desktop.MainKt"
         jvmArgs("--add-modules=java.smartcardio")
+        buildTypes.release.proguard {
+            // ProGuard 7.8 bytecode optimization corrupts StackMapTable frames on Kotlin 2.x +
+            // Compose inline value classes (Color / TextUnit), causing VerifyError on release builds.
+            optimize.set(false)
+        }
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg)
             packageName = "editsle"

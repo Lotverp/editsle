@@ -271,6 +271,7 @@
     "label.bit": "Bit",
     "log.protection_written_ok": "Koruma başarıyla yazıldı.",
     "log.error_writing_protection": "Koruma yazılırken hata",
+    "btn.copy_log": "Kaydı Kopyala",
     "btn.clear_log": "Kaydı Temizle",
     "msg.binary_files": "İkili Dosyalar (*.bin)",
     "msg.meet_me_on": "Beni Bulun",

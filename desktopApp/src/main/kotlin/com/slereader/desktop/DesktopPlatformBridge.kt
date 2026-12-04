@@ -12,6 +12,8 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 import java.io.FilenameFilter
+import java.io.PrintWriter
+import java.io.StringWriter
 import java.net.URI
 import java.time.Instant
 import java.time.ZoneId
@@ -44,6 +46,9 @@ class DesktopPlatformBridge : PlatformBridge {
         File(baseDir, "settings.json")
     }
 
+    private val logLock = Any()
+    private var sessionHeaderWritten = false
+
     private val logFile: File by lazy {
         val logsDir = File(baseDir, "logs")
         logsDir.mkdirs()
@@ -52,9 +57,35 @@ class DesktopPlatformBridge : PlatformBridge {
 
     override val logFilePath: String get() = logFile.absolutePath
 
+    private fun ensureSessionHeaderLocked() {
+        if (sessionHeaderWritten) return
+        sessionHeaderWritten = true
+        val started = DateTimeFormatter.ISO_OFFSET_DATE_TIME
+            .withZone(ZoneId.systemDefault())
+            .format(Instant.now())
+        val os = "${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")})"
+        val javaInfo = "Java ${System.getProperty("java.version")} (${System.getProperty("java.vendor")})"
+        logFile.appendText("\n=== editsle session started $started | $os | $javaInfo ===\n")
+    }
+
     override fun appendLogLine(line: String) {
-        runCatching {
-            logFile.appendText("$line\n")
+        synchronized(logLock) {
+            runCatching {
+                ensureSessionHeaderLocked()
+                logFile.appendText("$line\n")
+            }
+        }
+    }
+
+    fun logException(context: String, throwable: Throwable) {
+        synchronized(logLock) {
+            runCatching {
+                ensureSessionHeaderLocked()
+                val ts = formatTimestamp(System.currentTimeMillis())
+                val sw = StringWriter()
+                throwable.printStackTrace(PrintWriter(sw))
+                logFile.appendText("[$ts] UNCAUGHT ERROR ($context):\n$sw\n")
+            }
         }
     }
 
