@@ -9,6 +9,7 @@
     "btn.search": "Suchen",
     "btn.write_changes": "Änderungen schreiben",
     "btn.write_protection": "Schutz-Bits schreiben",
+    "btn.copy_log": "Protokoll kopieren",
     "btn.clear_log": "Protokoll löschen",
     "desc.bits": "Bits",
     "desc.greater_4096": ">4096",
