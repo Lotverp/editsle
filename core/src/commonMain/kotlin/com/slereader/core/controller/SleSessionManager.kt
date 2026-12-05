@@ -133,7 +133,13 @@ class SleSessionManager(
     suspend fun readCard(overrideType: CardType? = null): CardSnapshot = opMutex.withLock {
         val conn = connection ?: throw CardException.TransportError("No active connection.", "error.no_active_connection")
         withBusy {
-            val type = overrideType ?: AtrDetector.detect(conn.atr)
+            val detected = overrideType ?: AtrDetector.detect(conn.atr)
+            val type = if (detected == CardType.UNKNOWN) {
+                logger.warn("ATR unknown (${conn.atr.toHexString()}); falling back to SLE4442.", "msg.fallback_4442")
+                CardType.SLE4442
+            } else {
+                detected
+            }
             val card = CardFactory.create(type, conn, logger)
             activeCard = card
             card.readAll()
