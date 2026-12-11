@@ -31,9 +31,12 @@ class SleAppStateTest {
 
     private class FakePlatformBridge : PlatformBridge {
         var savedSettings = AppSettings(theme = AppThemeMode.DARK, language = "en")
+        var savedVaultPayload: String? = null
+        var nextOpenedFile: OpenedBinFile? = null
         val savedFiles = mutableListOf<Triple<String, String, ByteArray>>()
         override val supportsReaderHardware: Boolean = true
-        override suspend fun pickBinToOpen(): OpenedBinFile? = null
+        override suspend fun pickBinToOpen(): OpenedBinFile? = nextOpenedFile
+        override suspend fun pickTagFileToOpen(extensions: List<String>): OpenedBinFile? = nextOpenedFile
         override suspend fun pickBinToSave(defaultFileName: String, bytes: ByteArray): String? = null
         override suspend fun pickFileToSave(
             defaultFileName: String,
@@ -49,6 +52,11 @@ class SleAppStateTest {
             savedSettings = settings
         }
         override fun formatTimestamp(epochMs: Long): String = "00:00:00"
+        override fun currentTimeMillis(): Long = 1_700_000_000_000L
+        override fun loadPinVault(): String? = savedVaultPayload
+        override fun savePinVault(payload: String) {
+            savedVaultPayload = payload
+        }
     }
 
     private val testCatalog = I18nCatalog(
@@ -425,5 +433,249 @@ class SleAppStateTest {
         // UI scale persists in settings
         state.updateUiScale(1.15f)
         assertEquals(1.15f, bridge.savedSettings.uiScale)
+    }
+
+    @Test
+    fun pin_vault_persists_loads_and_selects_pins() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val bridge = FakePlatformBridge()
+        val reader = MockCardReader(MockSle4442CardState())
+
+        val state1 = SleAppState(reader, testCatalog, bridge, scope)
+        assertTrue(state1.isVaultUnlocked)
+
+        // Open add PIN dialog directly without master password gate
+        state1.openAddPinDialog()
+        assertFalse(state1.showMasterPasswordDialog)
+        assertTrue(state1.showAddPinDialog)
+
+        state1.saveNewPin("Cliente 000142", com.slereader.core.model.CardType.SLE4442, "AA BB CC")
+        assertEquals(1, state1.savedPins.size)
+        assertNotNull(bridge.savedVaultPayload)
+
+        // New state instance loads saved PINs automatically
+        val state2 = SleAppState(reader, testCatalog, bridge, scope)
+        assertTrue(state2.isVaultUnlocked)
+        assertEquals(1, state2.savedPins.size)
+        assertEquals("Cliente 000142", state2.savedPins.first().label)
+
+        // Selecting saved PIN fills PSC input & individual byte boxes
+        state2.selectSavedPin(state2.savedPins.first())
+        assertEquals("AA BB CC", state2.pscInput)
+        assertEquals("AA", state2.pscByteAt(0))
+        assertEquals("BB", state2.pscByteAt(1))
+        assertEquals("CC", state2.pscByteAt(2))
+
+        // Delete removes entry
+        state2.deleteSavedPin(state2.savedPins.first().id)
+        assertTrue(state2.savedPins.isEmpty())
+    }
+
+    @Test
+    fun range_inputs_sync_with_selection_and_read_range_updates_memory() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val mock4442 = MockSle4442CardState()
+        val reader = MockCardReader(mock4442)
+        val state = SleAppState(reader, testCatalog, FakePlatformBridge(), scope)
+
+        state.connectReader()
+        state.readCard()
+
+        // Mutate card directly behind the scenes to simulate fresh card data at 0x20..0x25
+        val expected = byteArrayOf(0x4D, 0x41, 0x52, 0x49, 0x4F, 0x20)
+        for (i in expected.indices) {
+            mock4442.mainMemory[0x20 + i] = expected[i]
+        }
+
+        state.updateRangeAddressInput("0x20")
+        state.updateRangeLengthInput("6")
+        assertEquals((0x20..0x25).toSet(), state.selectedIndices)
+
+        state.readRangeOrCard()
+        for (i in expected.indices) {
+            assertEquals(expected[i], state.editableMemory!![0x20 + i])
+        }
+
+        // Update individual PSC byte
+        state.updatePscByte(1, "1A")
+        assertEquals("1A", state.pscByteAt(1))
+
+        // Clearing Byte 1 must NOT shift Byte 2 / Byte 3
+        state.updatePscByte(0, "")
+        assertEquals("", state.pscByteAt(0))
+        assertEquals("1A", state.pscByteAt(1))
+        assertEquals("FF", state.pscByteAt(2))
+        state.updatePscByte(0, "2B")
+        assertEquals("2B 1A FF", state.pscInput)
+    }
+
+    @Test
+    fun edit_and_use_saved_pin_authenticates_connected_card() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val mock4442 = MockSle4442CardState(initialPsc = byteArrayOf(0x11, 0x22, 0x33))
+        val reader = MockCardReader(mock4442)
+        val bridge = FakePlatformBridge()
+        val state = SleAppState(reader, testCatalog, bridge, scope)
+
+        // Chip is null before card is read
+        assertNull(state.detectedOrOverrideChipType)
+
+        state.connectReader()
+        state.readCard()
+        assertEquals(com.slereader.core.model.CardType.SLE4442, state.detectedOrOverrideChipType)
+        assertFalse(state.sessionState.isAuthenticated)
+
+        // Add PIN, edit it to match the card's real PSC, then click Use
+        state.openAddPinDialog()
+        state.saveNewPin("Test Card", com.slereader.core.model.CardType.SLE4442, "AA BB CC")
+        val saved = state.savedPins.first()
+        state.openEditPinDialog(saved)
+        assertEquals(saved.id, state.editingPinId)
+        state.saveNewPin("Test Card Edited", com.slereader.core.model.CardType.SLE4442, "11 22 33")
+        assertNull(state.editingPinId)
+        assertEquals("Test Card Edited", state.savedPins.first().label)
+        assertEquals("11 22 33", state.savedPins.first().pscHex)
+
+        // Use button fills PSC and authenticates live card in 1 click
+        state.useSavedPin(state.savedPins.first())
+        assertTrue(state.sessionState.isAuthenticated)
+    }
+
+    @Test
+    fun diff_workflow_and_multiformat_import_work_end_to_end() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val mock4442 = MockSle4442CardState()
+        mock4442.mainMemory[0x20] = 0x41
+        val reader = MockCardReader(mock4442)
+        val bridge = FakePlatformBridge()
+        val state = SleAppState(reader, testCatalog, bridge, scope)
+
+        state.connectReader()
+        state.readCard()
+        state.useCurrentMemoryAsDiff(0)
+
+        // Load a modified Intel HEX file into Diff slot B
+        val modifiedBytes = mock4442.mainMemory.copyOf().apply { this[0x20] = 0x42; this[0x21] = 0x43 }
+        val hexPayload = com.slereader.core.storage.TagDumpCodec.exportIntelHex(modifiedBytes).encodeToByteArray()
+        bridge.nextOpenedFile = OpenedBinFile("modified.hex", hexPayload)
+        state.loadDiffFile(1)
+
+        val diff = state.diffResult
+        assertNotNull(diff)
+        assertEquals(2, diff.changedCount)
+        assertEquals(setOf(0x20, 0x21), diff.changedIndices)
+
+        state.toggleDiffOnlyChanged()
+        assertTrue(state.diffShowOnlyChanged)
+
+        // Multi-format import into main viewer
+        state.importTagDump(listOf("hex"))
+        assertEquals(0x42.toByte(), state.editableMemory!![0x20])
+        assertEquals(0x43.toByte(), state.editableMemory!![0x21])
+
+        state.clearDiffSlot(0)
+        assertNull(state.diffResult)
+    }
+
+    @Test
+    fun write_from_file_skips_otp_bytes_supports_data_only_scope_and_writes_card() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        // Byte 0x00 is OTP-protected (bit 0 = 0 -> 0xFE), bytes 0x01..0x1F are writable
+        val mock4442 = MockSle4442CardState(
+            initialProtection = byteArrayOf(0xFE.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()),
+        )
+        val originalByte0 = mock4442.mainMemory[0x00]
+        val reader = MockCardReader(mock4442)
+        val bridge = FakePlatformBridge()
+        val state = SleAppState(reader, testCatalog, bridge, scope)
+
+        state.connectReader()
+        state.readCard()
+
+        // Must require authentication before opening file picker
+        state.requestWriteFromFile()
+        assertNotNull(state.alertDialogMessage)
+        state.dismissAlert()
+
+        // Authenticate card
+        state.pscInput = "FF FF FF"
+        state.authenticatePsc()
+        assertTrue(state.sessionState.isAuthenticated)
+
+        // Prepare source dump differing at 0x00 (locked), 0x10 (writable in protected area), 0x20..0x22 (data area)
+        val sourceDump = mock4442.mainMemory.copyOf().apply {
+            this[0x00] = 0x55
+            this[0x10] = 0x66
+            this[0x20] = 0x4A
+            this[0x21] = 0x4B
+            this[0x22] = 0x4C
+        }
+        bridge.nextOpenedFile = OpenedBinFile("clone_src.bin", sourceDump)
+        state.requestWriteFromFile()
+
+        val planAll = state.pendingWriteFromFilePlan
+        assertNotNull(planAll)
+        assertEquals(com.slereader.ui.state.DumpApplyScope.ALL_WRITABLE, planAll.scope)
+        assertEquals(listOf(0x10, 0x20, 0x21, 0x22), planAll.writableChangedIndices)
+        assertEquals(listOf(0x00), planAll.skippedChangedIndices)
+        assertEquals(251, planAll.identicalCount)
+
+        // Switch scope to DATA_AREA_ONLY -> 0x10 is also skipped
+        state.updateWriteFromFileScope(com.slereader.ui.state.DumpApplyScope.DATA_AREA_ONLY)
+        val planDataOnly = state.pendingWriteFromFilePlan!!
+        assertEquals(listOf(0x20, 0x21, 0x22), planDataOnly.writableChangedIndices)
+        assertEquals(listOf(0x00, 0x10), planDataOnly.skippedChangedIndices)
+
+        // Switch back to ALL_WRITABLE and write to card in one shot
+        state.updateWriteFromFileScope(com.slereader.ui.state.DumpApplyScope.ALL_WRITABLE)
+        state.confirmWriteFromFile()
+        assertNull(state.pendingWriteFromFilePlan)
+
+        // Verify card hardware memory: 0x00 untouched, 0x10 and 0x20..0x22 written
+        assertEquals(originalByte0, mock4442.mainMemory[0x00])
+        assertEquals(0x66.toByte(), mock4442.mainMemory[0x10])
+        assertEquals(0x4A.toByte(), mock4442.mainMemory[0x20])
+        assertEquals(0x4B.toByte(), mock4442.mainMemory[0x21])
+        assertEquals(0x4C.toByte(), mock4442.mainMemory[0x22])
+        assertTrue(state.dirtyIndices.isEmpty())
+    }
+
+    @Test
+    fun write_from_file_rejects_size_mismatch_and_supports_staging() {
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val mock4442 = MockSle4442CardState()
+        val reader = MockCardReader(mock4442)
+        val bridge = FakePlatformBridge()
+        val state = SleAppState(reader, testCatalog, bridge, scope)
+
+        state.connectReader()
+        state.readCard()
+        state.pscInput = "FF FF FF"
+        state.authenticatePsc()
+
+        // 1024-byte dump on a 256-byte SLE4442 card -> rejected with alert
+        bridge.nextOpenedFile = OpenedBinFile("wrong_1024.bin", ByteArray(1024) { 0xFF.toByte() })
+        state.requestWriteFromFile()
+        assertNull(state.pendingWriteFromFilePlan)
+        assertNotNull(state.alertDialogMessage)
+        state.dismissAlert()
+
+        // Valid 256-byte dump -> Stage in Grid marks dirty without touching hardware yet
+        val originalByte30 = mock4442.mainMemory[0x30]
+        val validDump = mock4442.mainMemory.copyOf().apply { this[0x30] = 0x7E }
+        bridge.nextOpenedFile = OpenedBinFile("stage.bin", validDump)
+        state.requestWriteFromFile()
+        assertNotNull(state.pendingWriteFromFilePlan)
+        state.stageWriteFromFileToEditor()
+        assertNull(state.pendingWriteFromFilePlan)
+        assertEquals(setOf(0x30), state.dirtyIndices)
+        assertEquals(0x7E.toByte(), state.editableMemory!![0x30])
+        assertEquals(originalByte30, mock4442.mainMemory[0x30])
     }
 }

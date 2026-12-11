@@ -1,23 +1,37 @@
 package com.slereader.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -31,25 +45,31 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.slereader.ui.components.ChipInfoTab
-import com.slereader.ui.components.LogPanel
-import com.slereader.ui.components.MainTabBar
-import com.slereader.ui.components.ProtectionTab
-import com.slereader.ui.components.ReaderToolbar
+import androidx.compose.ui.unit.sp
+import com.slereader.ui.components.CenterMemoryPanel
+import com.slereader.ui.components.ModernHeaderBar
+import com.slereader.ui.components.ModernLogCard
+import com.slereader.ui.components.PscAuthAndLogColumn
+import com.slereader.ui.components.PscAuthCard
+import com.slereader.ui.components.SavedPinsPanel
 import com.slereader.ui.components.SleAppDialogs
-import com.slereader.ui.components.StatusBar
-import com.slereader.ui.components.TopMenuBar
-import com.slereader.ui.components.card.CardTab
 import com.slereader.ui.state.SleAppState
-import com.slereader.ui.state.SleTab
 import com.slereader.ui.theme.LocalSleColors
 import com.slereader.ui.theme.SleTheme
+
+private enum class CompactSection {
+    MEMORY,
+    PSC_AND_PINS,
+    LOG,
+}
 
 @Composable
 fun SleMainScreen(
     state: SleAppState,
+    appIcon: Painter? = null,
     onExitRequested: (() -> Unit)? = null,
 ) {
     val uiScale = state.uiScale
@@ -106,85 +126,129 @@ fun SleMainScreen(
                         .fillMaxSize()
                         .windowInsetsPadding(WindowInsets.safeDrawing),
                 ) {
-                    val isCompact = maxWidth < 780.dp
-                    val useTabbedLog = isCompact || maxHeight < 640.dp
-                    LaunchedEffect(useTabbedLog) {
-                        if (!useTabbedLog && state.activeTab == SleTab.LOG) {
-                            state.activeTab = SleTab.CARD
-                        }
-                    }
+                    val isCompact = maxWidth < 860.dp
 
                     Column(modifier = Modifier.fillMaxSize()) {
-                        TopMenuBar(
-                            state = state,
-                            uiScale = uiScale,
-                            onUiScaleChange = state::updateUiScale,
-                            onExitRequested = onExitRequested,
-                        )
+                        ModernHeaderBar(state = state, isCompact = isCompact, appIcon = appIcon)
                         HorizontalDivider(color = colors.paneBorder)
 
-                        if (state.platform.supportsReaderHardware) {
-                            ReaderToolbar(state = state, isCompact = isCompact)
-                        }
+                        if (isCompact) {
+                            var compactSection by remember { mutableStateOf(CompactSection.MEMORY) }
+                            val cs = MaterialTheme.colorScheme
 
-                        if (useTabbedLog) {
-                            Column(
+                            Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    .padding(10.dp),
                             ) {
-                                MainTabBar(state = state, isCompact = isCompact, includeLogTab = true)
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                        .border(1.dp, colors.paneBorder),
-                                ) {
-                                    when (state.activeTab) {
-                                        SleTab.CARD -> CardTab(state = state, isCompact = isCompact)
-                                        SleTab.CHIP_INFO -> ChipInfoTab(state = state)
-                                        SleTab.PROTECTION -> ProtectionTab(state = state, isCompact = isCompact)
-                                        SleTab.LOG -> LogPanel(state = state, softWrap = true)
+                                when (compactSection) {
+                                    CompactSection.MEMORY -> CenterMemoryPanel(
+                                        state = state,
+                                        isCompact = true,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    CompactSection.PSC_AND_PINS -> Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        PscAuthCard(state = state)
+                                        SavedPinsPanel(
+                                            state = state,
+                                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                                        )
                                     }
+                                    CompactSection.LOG -> ModernLogCard(
+                                        state = state,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
                                 }
                             }
+
+                            HorizontalDivider(color = colors.paneBorder)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(cs.surface)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CompactNavPill(
+                                    label = state.trOr("tab.main_memory", "Memory"),
+                                    selected = compactSection == CompactSection.MEMORY,
+                                    onClick = { compactSection = CompactSection.MEMORY },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                CompactNavPill(
+                                    label = state.trOr("title.saved_pins", "PINs & PSC"),
+                                    selected = compactSection == CompactSection.PSC_AND_PINS,
+                                    onClick = { compactSection = CompactSection.PSC_AND_PINS },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                CompactNavPill(
+                                    label = state.trOr("title.log", "Log"),
+                                    selected = compactSection == CompactSection.LOG,
+                                    onClick = { compactSection = CompactSection.LOG },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         } else {
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    .padding(18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
-                                Column(modifier = Modifier.weight(0.76f).fillMaxWidth()) {
-                                    MainTabBar(state = state, isCompact = false, includeLogTab = false)
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .border(1.dp, colors.paneBorder),
-                                    ) {
-                                        when (state.activeTab) {
-                                            SleTab.CARD, SleTab.LOG -> CardTab(state = state, isCompact = false)
-                                            SleTab.CHIP_INFO -> ChipInfoTab(state = state)
-                                            SleTab.PROTECTION -> ProtectionTab(state = state, isCompact = false)
-                                        }
-                                    }
-                                }
-
-                                LogPanel(
+                                SavedPinsPanel(
                                     state = state,
-                                    modifier = Modifier.weight(0.24f),
+                                    modifier = Modifier.width(244.dp).fillMaxHeight(),
+                                )
+                                CenterMemoryPanel(
+                                    state = state,
+                                    isCompact = false,
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                )
+                                PscAuthAndLogColumn(
+                                    state = state,
+                                    modifier = Modifier.width(260.dp).fillMaxHeight(),
                                 )
                             }
                         }
-
-                        StatusBar(state = state)
                     }
                 }
             }
 
             SleAppDialogs(state = state)
         }
+    }
+}
+
+@Composable
+private fun CompactNavPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSleColors.current
+    val cs = MaterialTheme.colorScheme
+    Box(
+        modifier = modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) cs.primary else colors.buttonBg)
+            .border(1.dp, if (selected) cs.primary else colors.buttonBorder, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) cs.onPrimary else colors.textPrimary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }

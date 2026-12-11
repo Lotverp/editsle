@@ -108,7 +108,7 @@ fun main() {
     Window(
         onCloseRequest = shutdownAndExit,
         state = windowState,
-        title = "editsle",
+        title = "Editsle",
         icon = iconPainter,
     ) {
         LaunchedEffect(initialMetrics) {
@@ -150,6 +150,7 @@ fun main() {
         CompositionLocalProvider(LocalDensity provides scaledDensity) {
             SleMainScreen(
                 state = appState,
+                appIcon = iconPainter,
                 onExitRequested = shutdownAndExit,
             )
         }

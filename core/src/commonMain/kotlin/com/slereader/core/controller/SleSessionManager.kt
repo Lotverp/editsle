@@ -253,6 +253,17 @@ class SleSessionManager(
         return snap
     }
 
+    fun loadTagDumpViewer(fileName: String, bytes: ByteArray, explicitType: CardType? = null): CardSnapshot {
+        val snap = TagDumpCodec.import(fileName, bytes, explicitType)
+        activeCard = null
+        _state.value = _state.value.copy(
+            detectedType = snap.cardType,
+            snapshot = snap,
+        )
+        logger.info("Imported $fileName (${snap.mainMemory.size} bytes)", "msg.import_ok")
+        return snap
+    }
+
     fun exportCurrentBin(): ByteArray = exportTagDump(TagDumpFormat.BIN)
 
     fun exportTagDump(format: TagDumpFormat): ByteArray {

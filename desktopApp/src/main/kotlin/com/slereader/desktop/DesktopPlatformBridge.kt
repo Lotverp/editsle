@@ -16,6 +16,7 @@ import java.io.PrintWriter
 import java.io.StringWriter
 import java.net.URI
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -44,6 +45,10 @@ class DesktopPlatformBridge : PlatformBridge {
 
     private val settingsFile: File by lazy {
         File(baseDir, "settings.json")
+    }
+
+    private val pinVaultFile: File by lazy {
+        File(baseDir, "pin_vault.json")
     }
 
     private val logLock = Any()
@@ -89,10 +94,19 @@ class DesktopPlatformBridge : PlatformBridge {
         }
     }
 
-    override suspend fun pickBinToOpen(): OpenedBinFile? = withContext(Dispatchers.Main) {
-        val dialog = FileDialog(null as Frame?, "Import .bin", FileDialog.LOAD)
+    override suspend fun pickBinToOpen(): OpenedBinFile? =
+        pickTagFileToOpen(listOf("bin"))
+
+    override suspend fun pickTagFileToOpen(extensions: List<String>): OpenedBinFile? = withContext(Dispatchers.Main) {
+        val exts = extensions.map { it.trimStart('.').lowercase() }.toSet()
+        val dialog = FileDialog(null as Frame?, "Import Tag Dump", FileDialog.LOAD)
         val (dir, fileName) = try {
-            dialog.filenameFilter = FilenameFilter { _, name -> name.lowercase().endsWith(".bin") }
+            if (exts.isNotEmpty()) {
+                dialog.filenameFilter = FilenameFilter { _, name ->
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                    ext in exts
+                }
+            }
             dialog.isVisible = true
             dialog.directory to dialog.file
         } finally {
@@ -143,10 +157,10 @@ class DesktopPlatformBridge : PlatformBridge {
     }
 
     override fun loadSettings(): AppSettings {
-        if (!settingsFile.isFile) return AppSettings(language = "en")
+        if (!settingsFile.isFile) return AppSettings()
         return runCatching {
             json.decodeFromString<AppSettings>(settingsFile.readText(Charsets.UTF_8))
-        }.getOrElse { AppSettings(language = "en") }
+        }.getOrElse { AppSettings() }
     }
 
     override fun saveSettings(settings: AppSettings) {
@@ -156,8 +170,28 @@ class DesktopPlatformBridge : PlatformBridge {
         }
     }
 
+    override fun loadPinVault(): String? = runCatching {
+        if (pinVaultFile.isFile) pinVaultFile.readText(Charsets.UTF_8) else null
+    }.getOrNull()
+
+    override fun savePinVault(payload: String) {
+        runCatching {
+            pinVaultFile.parentFile?.mkdirs()
+            pinVaultFile.writeText(payload, Charsets.UTF_8)
+        }
+    }
+
+    override fun currentTimeMillis(): Long = System.currentTimeMillis()
+
     override fun formatTimestamp(epochMs: Long): String =
         timeFormatter.format(Instant.ofEpochMilli(epochMs))
+
+    override fun formatShortDate(epochMs: Long, todayLabel: String): String {
+        val zone = ZoneId.systemDefault()
+        val date = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+        val today = LocalDate.now(zone)
+        return if (date == today) todayLabel else date.format(DateTimeFormatter.ofPattern("dd/MM"))
+    }
 
     override fun openExternalUrl(url: String) {
         val uri = runCatching { URI(url) }.getOrNull() ?: return

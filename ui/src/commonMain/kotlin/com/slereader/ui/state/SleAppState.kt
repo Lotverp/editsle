@@ -20,6 +20,8 @@ import com.slereader.core.reader.MockCardReader
 import com.slereader.core.reader.MockSle4442CardState
 import com.slereader.core.reader.ReaderDevice
 import com.slereader.core.storage.I18nCatalog
+import com.slereader.core.storage.TagDiffCodec
+import com.slereader.core.storage.TagDiffResult
 import com.slereader.core.storage.TagDumpCodec
 import com.slereader.core.storage.TagDumpFormat
 import com.slereader.ui.platform.AppSettings
@@ -30,11 +32,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlin.random.Random
 
 enum class SleTab {
     CARD,
     CHIP_INFO,
     PROTECTION,
+    DIFF,
     LOG,
 }
 
@@ -111,7 +117,86 @@ class SleAppState(
     var currentLanguage by mutableStateOf(catalog.currentLanguage)
         private set
 
-    var pscInput by mutableStateOf("")
+    var pscInput by mutableStateOf("FF FF FF")
+    var selectedChipOverride by mutableStateOf<CardType?>(null)
+        private set
+
+    val detectedOrOverrideChipType: CardType?
+        get() = sessionState.snapshot?.cardType?.takeIf { it != CardType.UNKNOWN }
+            ?: sessionState.detectedType?.takeIf { it != CardType.UNKNOWN }
+            ?: selectedChipOverride
+
+    val effectiveCardType: CardType
+        get() = detectedOrOverrideChipType ?: CardType.SLE4442
+
+    var rangeAddressInput by mutableStateOf("0x20")
+        private set
+    var rangeLengthInput by mutableStateOf("6")
+        private set
+
+    // PIN Vault state
+    private val vaultJson = Json { ignoreUnknownKeys = true }
+    var savedPins by mutableStateOf<List<SavedPinEntry>>(loadInitialPins())
+        private set
+    var selectedPinId by mutableStateOf<String?>(null)
+        private set
+    var revealedPinIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var hasExistingVault by mutableStateOf(platform.loadPinVault() != null)
+        private set
+    var isVaultUnlocked by mutableStateOf(true)
+        private set
+    private var activeMasterPassword: String? = null
+    private var pendingPostUnlockAction: (() -> Unit)? = null
+
+    private fun loadInitialPins(): List<SavedPinEntry> {
+        val raw = platform.loadPinVault() ?: return emptyList()
+        return runCatching {
+            vaultJson.decodeFromString<PinVaultPayload>(raw).entries
+        }.getOrDefault(emptyList())
+    }
+
+    var showMasterPasswordDialog by mutableStateOf(false)
+        private set
+    var masterPasswordDialogIsSetup by mutableStateOf(false)
+        private set
+    var masterPasswordError by mutableStateOf<String?>(null)
+        private set
+
+    var showAddPinDialog by mutableStateOf(false)
+        private set
+    var editingPinId by mutableStateOf<String?>(null)
+        private set
+    var addPinInitialLabel by mutableStateOf("")
+        private set
+    var addPinInitialCardType by mutableStateOf(CardType.SLE4442)
+        private set
+    var addPinInitialPscHex by mutableStateOf("FF FF FF")
+        private set
+
+    // Diff state
+    var diffLeftName by mutableStateOf<String?>(null)
+        private set
+    var diffLeftSnapshot by mutableStateOf<CardSnapshot?>(null)
+        private set
+    var diffRightName by mutableStateOf<String?>(null)
+        private set
+    var diffRightSnapshot by mutableStateOf<CardSnapshot?>(null)
+        private set
+    var diffShowOnlyChanged by mutableStateOf(false)
+        private set
+
+    val diffResult: TagDiffResult?
+        get() {
+            val left = diffLeftSnapshot ?: return null
+            val right = diffRightSnapshot ?: return null
+            return TagDiffCodec.compute(
+                leftName = diffLeftName ?: "File A",
+                leftSnapshot = left,
+                rightName = diffRightName ?: "File B",
+                rightSnapshot = right,
+            )
+        }
     var editableMemory by mutableStateOf<ByteArray?>(null)
         private set
 
@@ -127,6 +212,13 @@ class SleAppState(
     var preWriteBackupSavedPath by mutableStateOf<String?>(null)
         private set
     var pendingNewPsc: ByteArray? = null
+        private set
+
+    private var pendingWriteFromFileSourceName: String? = null
+    private var pendingWriteFromFileSourceMemory: ByteArray? = null
+    var writeFromFileScope by mutableStateOf(DumpApplyScope.ALL_WRITABLE)
+        private set
+    internal var pendingWriteFromFilePlan by mutableStateOf<DumpApplyPlan?>(null)
         private set
 
     var searchQuery by mutableStateOf("")
@@ -268,6 +360,11 @@ class SleAppState(
         editableMemory = snapshot.mainMemory.copyOf()
         dirtyIndices = emptySet()
         pendingProtectIndices = emptySet()
+        if (snapshot.cardType.pscLengthBytes == 2 && (pscInput.isBlank() || pscInput == "FF FF FF")) {
+            pscInput = "FF FF"
+        } else if (snapshot.cardType.pscLengthBytes == 3 && (pscInput.isBlank() || pscInput == "FF FF")) {
+            pscInput = "FF FF FF"
+        }
         if (prevSize != snapshot.mainMemory.size) {
             clearSelection()
         } else {
@@ -331,6 +428,28 @@ class SleAppState(
         }
     }
 
+    fun selectAndConnectReader(device: ReaderDevice) {
+        if (sessionState.isBusy) return
+        selectedReader = device
+        scope.launch {
+            runCatching {
+                sessionManager.connect(device)
+                pendingFullSync = true
+                sessionManager.readCard(selectedChipOverride)
+            }.onFailure {
+                pendingFullSync = false
+                handleError(it, showModal = true)
+            }
+        }
+    }
+
+    fun setChipOverride(type: CardType?) {
+        selectedChipOverride = type
+        if (sessionState.isConnected && !sessionState.isBusy) {
+            readCard()
+        }
+    }
+
     fun connectReader() {
         val target = selectedReader ?: sessionState.readers.firstOrNull()
         if (target == null) {
@@ -353,6 +472,12 @@ class SleAppState(
         }
     }
 
+    private fun isCardRemovedError(t: Throwable): Boolean {
+        if (t is CardException && t.messageKey == "error.no_card_inserted") return true
+        val msg = (t.message ?: "") + " " + (t.cause?.message ?: "")
+        return "SCARD_W_REMOVED_CARD" in msg || "Card has been removed" in msg
+    }
+
     fun readCard() {
         if (!sessionState.isConnected) {
             logger.warn(tr("msg.connect_reader_first"), "msg.connect_reader_first")
@@ -362,14 +487,199 @@ class SleAppState(
         logger.info(tr("log.read_full"))
         scope.launch {
             pendingFullSync = true
-            runCatching {
-                sessionManager.readCard()
+            val reader = sessionState.connectedReader ?: selectedReader
+            val firstAttempt = runCatching {
+                sessionManager.readCard(selectedChipOverride)
                 activeTab = SleTab.CARD
-            }.onFailure {
-                pendingFullSync = false
-                handleError(it, showModal = true)
+            }
+            firstAttempt.onFailure { err ->
+                if (isCardRemovedError(err) && reader != null) {
+                    runCatching {
+                        sessionManager.connect(reader)
+                        sessionManager.readCard(selectedChipOverride)
+                        activeTab = SleTab.CARD
+                    }.onFailure { retryErr ->
+                        pendingFullSync = false
+                        runCatching { sessionManager.disconnect() }
+                        handleError(retryErr, showModal = true)
+                    }
+                } else {
+                    pendingFullSync = false
+                    handleError(err, showModal = true)
+                }
             }
         }
+    }
+
+    fun parseAddressInput(raw: String = rangeAddressInput): Int? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        return try {
+            when {
+                trimmed.startsWith("0x", ignoreCase = true) -> trimmed.substring(2).toInt(16)
+                trimmed.endsWith("h", ignoreCase = true) -> trimmed.dropLast(1).toInt(16)
+                else -> trimmed.toInt(10)
+            }
+        } catch (_: NumberFormatException) {
+            null
+        }
+    }
+
+    fun parseLengthInput(raw: String = rangeLengthInput): Int? = raw.trim().toIntOrNull()?.takeIf { it > 0 }
+
+    fun updateRangeAddressInput(value: String) {
+        rangeAddressInput = value
+        applyRangeInputsToSelection()
+    }
+
+    fun updateRangeLengthInput(value: String) {
+        rangeLengthInput = value.filter { it.isDigit() }
+        applyRangeInputsToSelection()
+    }
+
+    private fun applyRangeInputsToSelection() {
+        val mem = editableMemory ?: sessionState.snapshot?.mainMemory ?: return
+        val addr = parseAddressInput() ?: return
+        val len = parseLengthInput() ?: return
+        if (addr !in mem.indices) return
+        val end = (addr + len - 1).coerceAtMost(mem.lastIndex)
+        if (end >= addr) {
+            selectedIndices = (addr..end).toSet()
+            selectionAnchorIndex = addr
+        }
+    }
+
+    private fun syncRangeInputsFromSelection() {
+        if (selectedIndices.isEmpty()) return
+        val minIdx = selectedIndices.minOrNull() ?: return
+        val maxIdx = selectedIndices.maxOrNull() ?: return
+        rangeAddressInput = "0x" + minIdx.toString(16).uppercase().padStart(2, '0')
+        rangeLengthInput = (maxIdx - minIdx + 1).toString()
+    }
+
+    fun readRangeOrCard() {
+        if (!sessionState.isConnected) {
+            if (selectedReader != null || sessionState.readers.isNotEmpty()) {
+                val target = selectedReader ?: sessionState.readers.firstOrNull()
+                if (target != null) {
+                    selectAndConnectReader(target)
+                    return
+                }
+            }
+            logger.warn(tr("msg.connect_reader_first"), "msg.connect_reader_first")
+            return
+        }
+        val snap = sessionState.snapshot
+        if (snap == null) {
+            val target = sessionState.connectedReader ?: selectedReader
+            if (target != null) {
+                selectAndConnectReader(target)
+            } else {
+                readCard()
+            }
+            return
+        }
+        val addr = parseAddressInput()
+        val len = parseLengthInput()
+        if (addr == null || len == null || addr < 0 || addr + len > snap.mainMemory.size) {
+            alertDialogTitle = tr("msg.warning")
+            alertDialogMessage = tr("error.invalid_address")
+            return
+        }
+        scope.launch {
+            runCatching {
+                val bytes = sessionManager.readRange(addr, len)
+                val current = editableMemory?.copyOf() ?: snap.mainMemory.copyOf()
+                for (i in bytes.indices) {
+                    if (addr + i < current.size) {
+                        current[addr + i] = bytes[i]
+                    }
+                }
+                editableMemory = current
+                dirtyIndices = dirtyIndices - (addr until (addr + bytes.size)).toSet()
+                selectedIndices = (addr until (addr + bytes.size)).toSet()
+                selectionAnchorIndex = addr
+                val addrHex = addr.toString(16).uppercase().padStart(2, '0')
+                logger.info(
+                    trOr("log.read_range_summary", "Read %d bytes @ 0x%s")
+                        .replace("%d", bytes.size.toString())
+                        .replace("%s", addrHex),
+                )
+            }.onFailure { err ->
+                val reader = sessionState.connectedReader ?: selectedReader
+                if (isCardRemovedError(err) && reader != null) {
+                    pendingFullSync = true
+                    runCatching {
+                        sessionManager.connect(reader)
+                        sessionManager.readCard(selectedChipOverride)
+                        activeTab = SleTab.CARD
+                    }.onFailure { retryErr ->
+                        pendingFullSync = false
+                        runCatching { sessionManager.disconnect() }
+                        handleError(retryErr, showModal = true)
+                    }
+                } else {
+                    handleError(err, showModal = true)
+                }
+            }
+        }
+    }
+
+    fun writeRangeOrChanges() {
+        val snap = sessionState.snapshot
+        if (!sessionState.isConnected || snap == null) {
+            logger.warn(tr("msg.no_card_loaded"), "msg.no_card_loaded")
+            return
+        }
+        if (dirtyIndices.isNotEmpty()) {
+            requestWriteChanges()
+            return
+        }
+        if (!snap.isAuthenticated) {
+            logger.warn(tr("msg.psc_required"), "msg.psc_required")
+            return
+        }
+        val addr = parseAddressInput()
+        val len = parseLengthInput()
+        if (addr == null || len == null || addr < 0 || addr + len > snap.mainMemory.size) {
+            logger.warn(tr("msg.no_changes"), "msg.no_changes")
+            return
+        }
+        val mem = editableMemory ?: snap.mainMemory
+        val slice = mem.copyOfRange(addr, addr + len)
+        scope.launch {
+            runCatching {
+                sessionManager.writeBytes(addr, slice)
+                val addrHex = addr.toString(16).uppercase().padStart(2, '0')
+                logger.info(
+                    trOr("log.write_range_summary", "Written %d bytes @ 0x%s")
+                        .replace("%d", slice.size.toString())
+                        .replace("%s", addrHex),
+                )
+            }.onFailure { handleError(it, prefixKey = "msg.error_write", showModal = true) }
+        }
+    }
+
+    fun pscByteAt(index: Int): String {
+        val expectedBytes = effectiveCardType.pscLengthBytes ?: 3
+        if (index !in 0 until expectedBytes) return ""
+        val raw = pscInput
+        val slots = if (' ' !in raw.trim() && raw.trim().length >= expectedBytes * 2) {
+            val compact = raw.trim()
+            (0 until expectedBytes).map { i -> compact.substring(i * 2, i * 2 + 2) }
+        } else {
+            raw.split(' ')
+        }
+        return slots.getOrNull(index)?.uppercase()?.take(2) ?: ""
+    }
+
+    fun updatePscByte(index: Int, rawHex: String) {
+        val expectedBytes = effectiveCardType.pscLengthBytes ?: 3
+        if (index !in 0 until expectedBytes) return
+        val clean = rawHex.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }.take(2)
+        val current = MutableList(expectedBytes) { i -> pscByteAt(i) }
+        current[index] = clean
+        pscInput = current.joinToString(" ")
     }
 
     fun parsePscInput(): ByteArray? {
@@ -434,6 +744,9 @@ class SleAppState(
         showWriteConfirmDialog = false
         preWriteBackupSavedPath = null
         pendingNewPsc = null
+        pendingWriteFromFilePlan = null
+        pendingWriteFromFileSourceName = null
+        pendingWriteFromFileSourceMemory = null
     }
 
     private fun executeAuthenticatePsc(psc: ByteArray) {
@@ -441,7 +754,217 @@ class SleAppState(
             runCatching {
                 sessionManager.authenticate(psc)
                 logger.info(tr("msg.psc_ok"), "msg.psc_ok")
+                markMatchingSavedPinUsed(psc.toHexString(" "))
             }.onFailure { handleError(it, prefixKey = "msg.error_auth", showModal = true) }
+        }
+    }
+
+    private fun markMatchingSavedPinUsed(pscHex: String) {
+        if (!isVaultUnlocked) return
+        val now = platform.currentTimeMillis().takeIf { it > 0L } ?: return
+        val normalized = pscHex.trim().uppercase()
+        var changed = false
+        val updated = savedPins.map { entry ->
+            if (entry.id == selectedPinId || entry.pscHex.trim().uppercase() == normalized) {
+                changed = true
+                entry.copy(lastUsedEpochMs = now)
+            } else {
+                entry
+            }
+        }
+        if (changed) {
+            savedPins = updated
+            persistVault()
+        }
+    }
+
+    fun requestUnlockOrSetupVault(onUnlocked: (() -> Unit)? = null) {
+        if (isVaultUnlocked) {
+            onUnlocked?.invoke()
+            return
+        }
+        pendingPostUnlockAction = onUnlocked
+        masterPasswordDialogIsSetup = !hasExistingVault
+        masterPasswordError = null
+        showMasterPasswordDialog = true
+    }
+
+    fun dismissMasterPasswordDialog() {
+        showMasterPasswordDialog = false
+        masterPasswordError = null
+        pendingPostUnlockAction = null
+    }
+
+    fun submitMasterPassword(password: String, confirmPassword: String? = null): Boolean {
+        if (password.isEmpty()) {
+            masterPasswordError = trOr("msg.master_password_empty", "Inserisci la password master.")
+            return false
+        }
+        if (masterPasswordDialogIsSetup) {
+            if (confirmPassword != null && password != confirmPassword) {
+                masterPasswordError = trOr("msg.master_password_mismatch", "Le password non coincidono.")
+                return false
+            }
+            activeMasterPassword = password
+            savedPins = emptyList()
+            isVaultUnlocked = true
+            hasExistingVault = true
+            persistVault()
+        } else {
+            val encrypted = platform.loadPinVault()
+            if (encrypted == null) {
+                activeMasterPassword = password
+                savedPins = emptyList()
+                isVaultUnlocked = true
+                hasExistingVault = false
+            } else {
+                val decoded = runCatching {
+                    val plain = PinVaultCrypto.decrypt(encrypted, password)
+                    vaultJson.decodeFromString<PinVaultPayload>(plain).entries
+                }.getOrNull()
+                if (decoded == null) {
+                    masterPasswordError = trOr("msg.master_password_wrong", "Password master errata.")
+                    return false
+                }
+                activeMasterPassword = password
+                savedPins = decoded
+                isVaultUnlocked = true
+            }
+        }
+        showMasterPasswordDialog = false
+        masterPasswordError = null
+        val action = pendingPostUnlockAction
+        pendingPostUnlockAction = null
+        action?.invoke()
+        return true
+    }
+
+    fun openAddPinDialog(prefillFromCurrentPsc: Boolean = false) {
+        editingPinId = null
+        addPinInitialLabel = ""
+        addPinInitialCardType = effectiveCardType
+        val visiblePsc = sessionState.snapshot?.securityMemory
+            ?.takeIf { it.isPscVisible && it.rawPscBytes.isNotEmpty() }
+            ?.rawPscBytes
+            ?.toHexString(" ")
+        addPinInitialPscHex = if (prefillFromCurrentPsc) {
+            pscInput.takeIf { it.isNotBlank() }
+                ?: visiblePsc
+                ?: if (effectiveCardType.pscLengthBytes == 2) "FF FF" else "FF FF FF"
+        } else {
+            if (effectiveCardType.pscLengthBytes == 2) "FF FF" else "FF FF FF"
+        }
+        showAddPinDialog = true
+    }
+
+    fun openEditPinDialog(entry: SavedPinEntry) {
+        editingPinId = entry.id
+        addPinInitialLabel = entry.label
+        addPinInitialCardType = entry.cardType
+        addPinInitialPscHex = entry.pscHex
+        showAddPinDialog = true
+    }
+
+    fun dismissAddPinDialog() {
+        showAddPinDialog = false
+        editingPinId = null
+    }
+
+    fun saveNewPin(label: String, cardType: CardType, pscHex: String) {
+        val trimmedLabel = label.trim()
+        if (trimmedLabel.isEmpty()) return
+        val expectedBytes = cardType.pscLengthBytes ?: 3
+        val parsed = runCatching { pscHex.parseHexBytes() }.getOrNull()
+        if (parsed == null || parsed.size != expectedBytes) {
+            alertDialogTitle = tr("msg.warning")
+            alertDialogMessage = tr("msg.psc_invalid_format")
+            return
+        }
+        val normalizedHex = parsed.toHexString(" ")
+        val editId = editingPinId
+        if (editId != null) {
+            savedPins = savedPins.map { existing ->
+                if (existing.id == editId) {
+                    existing.copy(
+                        label = trimmedLabel,
+                        cardType = cardType,
+                        pscHex = normalizedHex,
+                    )
+                } else {
+                    existing
+                }
+            }
+            if (selectedPinId == editId) {
+                pscInput = normalizedHex
+            }
+            editingPinId = null
+            showAddPinDialog = false
+            persistVault()
+            logger.info(trOr("log.pin_saved_vault", "PIN updated in vault: $trimmedLabel"))
+        } else {
+            val now = platform.currentTimeMillis().takeIf { it > 0L }
+            val newId = "pin_${Random.nextLong().toULong().toString(16)}"
+            val entry = SavedPinEntry(
+                id = newId,
+                label = trimmedLabel,
+                cardType = cardType,
+                pscHex = normalizedHex,
+                lastUsedEpochMs = now,
+            )
+            savedPins = listOf(entry) + savedPins
+            selectedPinId = entry.id
+            showAddPinDialog = false
+            persistVault()
+            logger.info(trOr("log.pin_saved_vault", "PIN saved to vault: $trimmedLabel"))
+        }
+    }
+
+    fun deleteSavedPin(id: String) {
+        savedPins = savedPins.filterNot { it.id == id }
+        if (selectedPinId == id) selectedPinId = null
+        revealedPinIds = revealedPinIds - id
+        persistVault()
+    }
+
+    fun selectSavedPin(entry: SavedPinEntry) {
+        selectedPinId = entry.id
+        pscInput = entry.pscHex
+        val now = platform.currentTimeMillis().takeIf { it > 0L }
+        if (now != null && isVaultUnlocked) {
+            savedPins = savedPins.map {
+                if (it.id == entry.id) it.copy(lastUsedEpochMs = now) else it
+            }
+            persistVault()
+        }
+    }
+
+    fun useSavedPin(entry: SavedPinEntry) {
+        selectSavedPin(entry)
+        val snap = sessionState.snapshot
+        if (sessionState.isConnected && snap != null && snap.atr != null && !snap.isAuthenticated && !sessionState.isBusy) {
+            authenticatePsc()
+        }
+    }
+
+    fun togglePinVisibility(id: String) {
+        revealedPinIds = if (id in revealedPinIds) revealedPinIds - id else revealedPinIds + id
+    }
+
+    fun formatPinLastUsed(epochMs: Long?): String {
+        if (epochMs == null) return trOr("label.last_used_never", "Last used: never")
+        val dateText = platform.formatShortDate(epochMs, trOr("label.today", "today"))
+        return "${trOr("label.last_used_prefix", "Last used")}: $dateText"
+    }
+
+    private fun persistVault() {
+        runCatching {
+            val payloadJson = vaultJson.encodeToString(PinVaultPayload(entries = savedPins))
+            val password = activeMasterPassword
+            val stored = if (password != null) PinVaultCrypto.encrypt(payloadJson, password) else payloadJson
+            platform.savePinVault(stored)
+            hasExistingVault = true
+        }.onFailure { err ->
+            handleError(err, showModal = true)
         }
     }
 
@@ -578,6 +1101,7 @@ class SleAppState(
         if (index !in mem.indices) return
         selectedIndices = setOf(index)
         selectionAnchorIndex = index
+        syncRangeInputsFromSelection()
     }
 
     fun selectRangeTo(index: Int) {
@@ -586,6 +1110,7 @@ class SleAppState(
         val anchor = selectionAnchorIndex?.takeIf { it in mem.indices } ?: index
         selectionAnchorIndex = anchor
         selectedIndices = (minOf(anchor, index)..maxOf(anchor, index)).toSet()
+        syncRangeInputsFromSelection()
     }
 
     fun toggleCellSelection(index: Int) {
@@ -593,6 +1118,7 @@ class SleAppState(
         if (index !in mem.indices) return
         selectedIndices = if (index in selectedIndices) selectedIndices - index else selectedIndices + index
         selectionAnchorIndex = index
+        syncRangeInputsFromSelection()
     }
 
     fun selectRange(range: IntRange) {
@@ -602,6 +1128,7 @@ class SleAppState(
         if (start > end) return
         selectedIndices = (start..end).toSet()
         selectionAnchorIndex = start
+        syncRangeInputsFromSelection()
     }
 
     fun clearSelection() {
@@ -687,6 +1214,106 @@ class SleAppState(
 
     fun cancelWriteChanges() {
         showWriteConfirmDialog = false
+        preWriteBackupSavedPath = null
+    }
+
+    fun requestWriteFromFile() {
+        val snap = sessionState.snapshot
+        if (!sessionState.isConnected || snap == null || snap.atr == null) {
+            logger.warn(tr("msg.no_card_loaded"), "msg.no_card_loaded")
+            alertDialogTitle = tr("msg.warning")
+            alertDialogMessage = tr("msg.no_card_loaded")
+            return
+        }
+        if (!snap.isAuthenticated) {
+            logger.warn(tr("msg.psc_required"), "msg.psc_required")
+            alertDialogTitle = tr("msg.warning")
+            alertDialogMessage = tr("msg.psc_required")
+            return
+        }
+        scope.launch {
+            runCatching {
+                val opened = platform.pickTagFileToOpen(listOf("bin", "hex", "json", "txt")) ?: return@launch
+                val sourceSnap = TagDumpCodec.import(opened.fileName, opened.bytes)
+                if (sourceSnap.mainMemory.size != snap.mainMemory.size) {
+                    alertDialogTitle = tr("msg.error")
+                    alertDialogMessage = trOr(
+                        "msg.dump_size_mismatch",
+                        "File size (%d B) does not match target card size (%d B).",
+                    ).replaceFirst("%d", sourceSnap.mainMemory.size.toString())
+                        .replaceFirst("%d", snap.mainMemory.size.toString())
+                    return@launch
+                }
+                pendingWriteFromFileSourceName = opened.fileName
+                pendingWriteFromFileSourceMemory = sourceSnap.mainMemory.copyOf()
+                writeFromFileScope = DumpApplyScope.ALL_WRITABLE
+                preWriteBackupSavedPath = null
+                rebuildWriteFromFilePlan()
+            }.onFailure { handleError(it, showModal = true) }
+        }
+    }
+
+    fun updateWriteFromFileScope(scopeMode: DumpApplyScope) {
+        writeFromFileScope = scopeMode
+        rebuildWriteFromFilePlan()
+    }
+
+    private fun rebuildWriteFromFilePlan() {
+        val snap = sessionState.snapshot ?: return
+        val fileName = pendingWriteFromFileSourceName ?: return
+        val srcMem = pendingWriteFromFileSourceMemory ?: return
+        pendingWriteFromFilePlan = MemoryEditorEngine.buildDumpApplyPlan(
+            sourceFileName = fileName,
+            sourceMemory = srcMem,
+            targetMemory = snap.mainMemory,
+            scope = writeFromFileScope,
+            is2WireFamily = snap.cardType.is2WireFamily,
+            isAddressWritable = { idx ->
+                snap.protectionMap?.isProtected(idx) != true && !isSecurityAreaAddress(idx)
+            },
+        )
+    }
+
+    fun stageWriteFromFileToEditor() {
+        val plan = pendingWriteFromFilePlan ?: return
+        val snap = sessionState.snapshot ?: return
+        editableMemory = plan.previewMemory.copyOf()
+        dirtyIndices = MemoryEditorEngine.computeDirtyIndices(plan.previewMemory, snap.mainMemory)
+        recomputeSearch()
+        logger.info("Staged ${plan.writeCount} byte(s) from ${plan.sourceFileName} in editor")
+        cancelWriteFromFile()
+    }
+
+    fun confirmWriteFromFile() {
+        val plan = pendingWriteFromFilePlan ?: return
+        if (plan.writeCount == 0) {
+            cancelWriteFromFile()
+            logger.info(tr("msg.no_changes"), "msg.no_changes")
+            return
+        }
+        val fileName = plan.sourceFileName
+        val writeCount = plan.writeCount
+        val writeRanges = plan.writeRangesSummary
+        val skippedCount = plan.skippedCount
+        val skippedRanges = plan.skippedRangesSummary
+        val targetMemory = plan.previewMemory.copyOf()
+
+        cancelWriteFromFile()
+        scope.launch {
+            runCatching {
+                sessionManager.writeChanges(targetMemory)
+                logger.info("Written $writeCount byte(s) from $fileName [$writeRanges]")
+                if (skippedCount > 0) {
+                    logger.warn("Skipped $skippedCount locked/excluded byte(s) [$skippedRanges]")
+                }
+            }.onFailure { handleError(it, prefixKey = "msg.error_write", showModal = true) }
+        }
+    }
+
+    fun cancelWriteFromFile() {
+        pendingWriteFromFilePlan = null
+        pendingWriteFromFileSourceName = null
+        pendingWriteFromFileSourceMemory = null
         preWriteBackupSavedPath = null
     }
 
@@ -809,11 +1436,15 @@ class SleAppState(
     }
 
     fun importBin() {
+        importTagDump(listOf("bin", "hex", "json", "txt"))
+    }
+
+    fun importTagDump(extensions: List<String> = listOf("bin", "hex", "json", "txt")) {
         scope.launch {
             runCatching {
-                val opened = platform.pickBinToOpen() ?: return@launch
+                val opened = platform.pickTagFileToOpen(extensions) ?: return@launch
                 pendingFullSync = true
-                sessionManager.loadBinViewer(opened.bytes)
+                sessionManager.loadTagDumpViewer(opened.fileName, opened.bytes)
                 activeTab = SleTab.CARD
             }.onFailure {
                 pendingFullSync = false
@@ -824,6 +1455,55 @@ class SleAppState(
 
     fun exportBin() {
         dumpTag(TagDumpFormat.BIN)
+    }
+
+    fun toggleDiffOnlyChanged() {
+        diffShowOnlyChanged = !diffShowOnlyChanged
+    }
+
+    fun clearDiffSlot(slot: Int) {
+        if (slot == 0) {
+            diffLeftName = null
+            diffLeftSnapshot = null
+        } else {
+            diffRightName = null
+            diffRightSnapshot = null
+        }
+    }
+
+    fun useCurrentMemoryAsDiff(slot: Int) {
+        val snap = sessionState.snapshot ?: return
+        val mem = editableMemory ?: snap.mainMemory
+        val effectiveSnap = if (mem.contentEquals(snap.mainMemory)) {
+            snap
+        } else {
+            snap.copy(mainMemory = mem.copyOf())
+        }
+        val label = "${snap.cardType.displayName} (Current)"
+        if (slot == 0) {
+            diffLeftName = label
+            diffLeftSnapshot = effectiveSnap
+        } else {
+            diffRightName = label
+            diffRightSnapshot = effectiveSnap
+        }
+    }
+
+    fun loadDiffFile(slot: Int) {
+        scope.launch {
+            runCatching {
+                val opened = platform.pickTagFileToOpen(listOf("bin", "hex", "json", "txt")) ?: return@launch
+                val snap = TagDumpCodec.import(opened.fileName, opened.bytes)
+                if (slot == 0) {
+                    diffLeftName = opened.fileName
+                    diffLeftSnapshot = snap
+                } else {
+                    diffRightName = opened.fileName
+                    diffRightSnapshot = snap
+                }
+                logger.info("Diff ${if (slot == 0) "A" else "B"} loaded: ${opened.fileName} (${snap.mainMemory.size} B)")
+            }.onFailure { handleError(it, showModal = true) }
+        }
     }
 
     fun dumpTag(format: TagDumpFormat) {

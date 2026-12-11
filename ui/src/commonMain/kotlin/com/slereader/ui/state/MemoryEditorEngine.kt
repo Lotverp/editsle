@@ -12,6 +12,46 @@ internal data class ReplaceOutcome(
     val writtenCount: Int,
 )
 
+enum class DumpApplyScope {
+    ALL_WRITABLE,
+    DATA_AREA_ONLY,
+}
+
+internal data class DumpApplyPlan(
+    val sourceFileName: String,
+    val scope: DumpApplyScope,
+    val previewMemory: ByteArray,
+    val writableChangedIndices: List<Int>,
+    val skippedChangedIndices: List<Int>,
+    val identicalCount: Int,
+) {
+    val writeCount: Int get() = writableChangedIndices.size
+    val skippedCount: Int get() = skippedChangedIndices.size
+    val writeRangesSummary: String get() = MemoryEditorEngine.formatAddressRanges(writableChangedIndices.toSet())
+    val skippedRangesSummary: String get() = MemoryEditorEngine.formatAddressRanges(skippedChangedIndices.toSet())
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DumpApplyPlan) return false
+        return sourceFileName == other.sourceFileName &&
+            scope == other.scope &&
+            previewMemory.contentEquals(other.previewMemory) &&
+            writableChangedIndices == other.writableChangedIndices &&
+            skippedChangedIndices == other.skippedChangedIndices &&
+            identicalCount == other.identicalCount
+    }
+
+    override fun hashCode(): Int {
+        var result = sourceFileName.hashCode()
+        result = 31 * result + scope.hashCode()
+        result = 31 * result + previewMemory.contentHashCode()
+        result = 31 * result + writableChangedIndices.hashCode()
+        result = 31 * result + skippedChangedIndices.hashCode()
+        result = 31 * result + identicalCount
+        return result
+    }
+}
+
 /**
  * Pure memory-buffer helpers for hex parsing, pattern search, bulk replacement,
  * dirty tracking, and human-readable address formatting.
@@ -190,6 +230,48 @@ internal object MemoryEditorEngine {
         } else {
             "$startHex–0x${end.toString(16).uppercase().padStart(4, '0')}"
         }
+    }
+
+    fun buildDumpApplyPlan(
+        sourceFileName: String,
+        sourceMemory: ByteArray,
+        targetMemory: ByteArray,
+        scope: DumpApplyScope,
+        is2WireFamily: Boolean,
+        isAddressWritable: (Int) -> Boolean,
+    ): DumpApplyPlan {
+        require(sourceMemory.size == targetMemory.size) {
+            "Dump size (${sourceMemory.size} B) does not match card size (${targetMemory.size} B)."
+        }
+        val preview = targetMemory.copyOf()
+        val writableChanged = mutableListOf<Int>()
+        val skippedChanged = mutableListOf<Int>()
+        var identical = 0
+
+        for (idx in targetMemory.indices) {
+            val srcByte = sourceMemory[idx]
+            val dstByte = targetMemory[idx]
+            if (srcByte == dstByte) {
+                identical++
+                continue
+            }
+            val excludedByScope = scope == DumpApplyScope.DATA_AREA_ONLY && is2WireFamily && idx in 0x00..0x1F
+            if (!excludedByScope && isAddressWritable(idx)) {
+                preview[idx] = srcByte
+                writableChanged += idx
+            } else {
+                skippedChanged += idx
+            }
+        }
+
+        return DumpApplyPlan(
+            sourceFileName = sourceFileName,
+            scope = scope,
+            previewMemory = preview,
+            writableChangedIndices = writableChanged,
+            skippedChangedIndices = skippedChanged,
+            identicalCount = identical,
+        )
     }
 
     private fun isHexDigit(c: Char): Boolean = c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
