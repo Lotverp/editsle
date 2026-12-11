@@ -1,7 +1,10 @@
 package com.slereader.core.storage
 
+import com.slereader.core.model.CardException
 import com.slereader.core.model.CardSnapshot
+import com.slereader.core.model.CardType
 import com.slereader.core.model.ChipData
+import com.slereader.core.protocol.parseHexBytes
 import com.slereader.core.protocol.toHexByte
 import com.slereader.core.protocol.toHexString
 import kotlinx.serialization.Serializable
@@ -68,6 +71,123 @@ object TagDumpCodec {
     private val prettyJson = Json {
         prettyPrint = true
         encodeDefaults = true
+        ignoreUnknownKeys = true
+    }
+
+    fun detectFormat(fileName: String, bytes: ByteArray): TagDumpFormat {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "hex" -> TagDumpFormat.HEX
+            "json" -> TagDumpFormat.JSON
+            "txt" -> TagDumpFormat.TXT
+            "bin" -> TagDumpFormat.BIN
+            else -> {
+                val preview = bytes.decodeToString().trimStart()
+                when {
+                    preview.startsWith("{") -> TagDumpFormat.JSON
+                    preview.startsWith(":") -> TagDumpFormat.HEX
+                    else -> TagDumpFormat.BIN
+                }
+            }
+        }
+    }
+
+    fun import(
+        fileName: String,
+        bytes: ByteArray,
+        explicitType: CardType? = null,
+    ): CardSnapshot {
+        val format = detectFormat(fileName, bytes)
+        return when (format) {
+            TagDumpFormat.BIN -> BinCodec.importBin(bytes, explicitType)
+            TagDumpFormat.HEX -> {
+                val raw = importIntelHex(bytes.decodeToString())
+                BinCodec.importBin(raw, explicitType)
+            }
+            TagDumpFormat.JSON -> {
+                val (raw, jsonType) = importJson(bytes.decodeToString())
+                BinCodec.importBin(raw, explicitType ?: jsonType)
+            }
+            TagDumpFormat.TXT -> {
+                val raw = importTextHex(bytes.decodeToString())
+                BinCodec.importBin(raw, explicitType)
+            }
+        }
+    }
+
+    fun importIntelHex(text: String): ByteArray {
+        val memory = mutableMapOf<Int, Byte>()
+        var extendedSegment = 0
+        var maxAddr = -1
+        for (rawLine in text.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            if (!line.startsWith(":")) continue
+            val payload = line.substring(1).parseHexBytes()
+            if (payload.size < 5) throw CardException.TransportError("Invalid Intel HEX record: $line")
+            val count = payload[0].toInt() and 0xFF
+            val addr = ((payload[1].toInt() and 0xFF) shl 8) or (payload[2].toInt() and 0xFF)
+            val type = payload[3].toInt() and 0xFF
+            if (payload.size != count + 5) throw CardException.TransportError("Invalid Intel HEX length: $line")
+            val sum = payload.sumOf { it.toInt() and 0xFF } and 0xFF
+            if (sum != 0) throw CardException.TransportError("Intel HEX checksum mismatch: $line")
+
+            when (type) {
+                0x00 -> {
+                    for (i in 0 until count) {
+                        val abs = extendedSegment + addr + i
+                        memory[abs] = payload[4 + i]
+                        if (abs > maxAddr) maxAddr = abs
+                    }
+                }
+                0x01 -> break
+                0x02 -> if (count == 2) {
+                    extendedSegment = (((payload[4].toInt() and 0xFF) shl 8) or (payload[5].toInt() and 0xFF)) shl 4
+                }
+                0x04 -> if (count == 2) {
+                    extendedSegment = (((payload[4].toInt() and 0xFF) shl 8) or (payload[5].toInt() and 0xFF)) shl 16
+                }
+            }
+        }
+        if (maxAddr < 0) throw CardException.TransportError("Empty Intel HEX file")
+        val targetSize = if (maxAddr + 1 <= 256) 256 else 1024
+        val out = ByteArray(targetSize) { 0xFF.toByte() }
+        for ((addr, b) in memory) {
+            if (addr in out.indices) out[addr] = b
+        }
+        return out
+    }
+
+    fun importJson(text: String): Pair<ByteArray, CardType?> {
+        val doc = try {
+            prettyJson.decodeFromString<TagDumpJsonDocument>(text)
+        } catch (t: Throwable) {
+            throw CardException.TransportError("Invalid JSON dump: ${t.message}", cause = t)
+        }
+        val raw = doc.mainMemoryHex.parseHexBytes()
+        val parsedType = CardType.entries.firstOrNull { it.displayName.equals(doc.cardType, ignoreCase = true) }
+        return raw to parsedType
+    }
+
+    fun importTextHex(text: String): ByteArray {
+        val bytes = mutableListOf<Byte>()
+        val hexLineRegex = Regex("""^[0-9A-Fa-f]{4}:\s+([0-9A-Fa-f\s]+?)(?:\s+\|.*)?$""")
+        for (rawLine in text.lineSequence()) {
+            val line = rawLine.trim()
+            val match = hexLineRegex.matchEntire(line)
+            if (match != null) {
+                bytes.addAll(match.groupValues[1].parseHexBytes().toList())
+            }
+        }
+        if (bytes.isEmpty()) {
+            // Fallback: try parsing plain hex dump
+            val fallback = runCatching { text.parseHexBytes() }.getOrNull()
+            if (fallback != null && (fallback.size == 256 || fallback.size == 1024)) {
+                return fallback
+            }
+            throw CardException.TransportError("No valid hex memory found in TXT file")
+        }
+        return bytes.toByteArray()
     }
 
     fun defaultFileName(snapshot: CardSnapshot, format: TagDumpFormat): String {

@@ -10,9 +10,9 @@ enum class AppThemeMode {
 
 @Serializable
 data class AppSettings(
-    val theme: AppThemeMode = AppThemeMode.DARK,
+    val theme: AppThemeMode = AppThemeMode.LIGHT,
     val language: String = "en",
-    val accentHex: String = "#00aaff",
+    val accentHex: String = "#1565c0",
     val uiScale: Float = 1.0f,
 )
 
@@ -36,6 +36,9 @@ interface PlatformBridge {
     val supportsReaderHardware: Boolean
 
     suspend fun pickBinToOpen(): OpenedBinFile?
+    suspend fun pickTagFileToOpen(
+        extensions: List<String> = listOf("bin", "hex", "json", "txt"),
+    ): OpenedBinFile? = pickBinToOpen()
     suspend fun pickBinToSave(defaultFileName: String, bytes: ByteArray): String?
 
     suspend fun pickFileToSave(
@@ -49,5 +52,13 @@ interface PlatformBridge {
     fun saveSettings(settings: AppSettings)
 
     fun formatTimestamp(epochMs: Long): String
+    fun formatShortDate(epochMs: Long, todayLabel: String = "oggi"): String = todayLabel
+    fun currentTimeMillis(): Long = 0L
     fun openExternalUrl(url: String) {}
+
+    fun loadPinVault(): String? = null
+    fun savePinVault(payload: String) {}
+
+    val logFilePath: String? get() = null
+    fun appendLogLine(line: String) {}
 }

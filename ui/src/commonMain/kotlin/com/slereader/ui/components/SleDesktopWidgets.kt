@@ -24,6 +24,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slereader.ui.theme.LocalSleColors
@@ -63,6 +64,7 @@ fun SleCompactInput(
     enabled: Boolean = true,
     monospace: Boolean = true,
     borderColor: Color? = null,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
     onEnterPressed: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -89,6 +91,7 @@ fun SleCompactInput(
             onValueChange = onValueChange,
             enabled = enabled,
             singleLine = true,
+            visualTransformation = visualTransformation,
             cursorBrush = SolidColor(colors.textPrimary),
             textStyle = TextStyle(
                 color = colors.textPrimary,

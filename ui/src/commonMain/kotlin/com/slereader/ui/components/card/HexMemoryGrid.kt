@@ -92,9 +92,10 @@ internal fun HexMemoryGrid(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .border(1.dp, colors.paneBorder),
+            .background(colors.inputBg, RoundedCornerShape(8.dp))
+            .border(1.dp, colors.paneBorder, RoundedCornerShape(8.dp)),
     ) {
-        val bytesPerRow = if (isCompact || maxWidth < 860.dp) 8 else 16
+        val bytesPerRow = if (isCompact || maxWidth < 520.dp) 8 else 16
         val rowCount = (memory.size + bytesPerRow - 1) / bytesPerRow
         val rowIndices = remember(rowCount) { (0 until rowCount).toList() }
 
@@ -119,26 +120,25 @@ internal fun HexMemoryGrid(
         }
 
         val offsetWidth = when {
-            bytesPerRow == 8 && maxWidth < 520.dp -> 48.dp
-            bytesPerRow == 8 -> 56.dp
-            maxWidth < 960.dp -> 58.dp
-            else -> 68.dp
+            bytesPerRow == 8 && maxWidth < 460.dp -> 44.dp
+            bytesPerRow == 8 -> 50.dp
+            else -> 52.dp
         }
         val asciiWidth = when {
-            bytesPerRow == 8 && maxWidth < 520.dp -> 86.dp
-            bytesPerRow == 8 -> 104.dp
-            maxWidth < 1040.dp -> 168.dp
-            else -> 190.dp
+            bytesPerRow == 8 && maxWidth < 460.dp -> 82.dp
+            bytesPerRow == 8 -> 96.dp
+            maxWidth < 740.dp -> 144.dp
+            else -> 160.dp
         }
-        val gridOverhead = if (isCompact) 24.dp else 30.dp
+        val gridOverhead = if (isCompact) 24.dp else 32.dp
         val rawCellWidth = (maxWidth - offsetWidth - asciiWidth - gridOverhead) / bytesPerRow
         val cellWidth = if (bytesPerRow == 8) {
-            rawCellWidth.coerceIn(34.dp, 54.dp)
+            rawCellWidth.coerceIn(28.dp, 46.dp)
         } else {
-            rawCellWidth.coerceIn(36.dp, 52.dp)
+            rawCellWidth.coerceIn(24.dp, 36.dp)
         }
-        val cellFontSize = if (cellWidth < 38.dp) 13.sp else 14.sp
-        val asciiFontSize = 14.sp
+        val cellFontSize = if (cellWidth < 29.dp) 12.sp else 12.5.sp
+        val asciiFontSize = 12.5.sp
 
         Column(
             modifier = Modifier
@@ -210,6 +210,12 @@ internal fun HexMemoryGrid(
                         activeSearchMatchRange = activeMatchRange,
                         isProtected = { idx ->
                             snapshot.protectionMap?.isProtected(idx) == true || state.isSecurityAreaAddress(idx)
+                        },
+                        isProtectableWritable = { idx ->
+                            snapshot.cardType.is2WireFamily &&
+                                idx in 0x00..0x1F &&
+                                snapshot.protectionMap?.isProtected(idx) != true &&
+                                !state.isSecurityAreaAddress(idx)
                         },
                         inlineEditingIndex = if (!isCompact) editingByteIndex else null,
                         onCellInteract = { idx, shiftPressed, ctrlPressed ->
@@ -331,41 +337,29 @@ private fun HexGridHeader(
     val colors = LocalSleColors.current
     Row(
         modifier = Modifier
-            .background(colors.hexHeaderBg)
+            .background(colors.inputBg)
             .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "Addr",
-            color = colors.hexHeaderText,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
-            textAlign = TextAlign.End,
-            modifier = Modifier.width(offsetWidth).padding(end = 6.dp),
-        )
+        Spacer(modifier = Modifier.width(offsetWidth).padding(end = 6.dp))
         for (col in 0 until bytesPerRow) {
             Text(
                 text = col.toHexByte(),
                 color = colors.hexHeaderText,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.width(cellWidth),
             )
         }
-        Box(
-            modifier = Modifier
-                .padding(horizontal = 6.dp)
-                .width(1.dp)
-                .height(18.dp)
-                .background(Color(0xFF888888)),
-        )
+        Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = "ASCII",
             color = colors.hexHeaderText,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
             modifier = Modifier.width(asciiWidth).padding(start = 6.dp),
         )
     }
@@ -386,6 +380,7 @@ private fun HexPageRow(
     searchMatchedIndices: Set<Int>,
     activeSearchMatchRange: IntRange?,
     isProtected: (Int) -> Boolean,
+    isProtectableWritable: (Int) -> Boolean,
     inlineEditingIndex: Int?,
     onCellInteract: (Int, Boolean, Boolean) -> Unit,
     onStopEdit: (Int) -> Unit,
@@ -402,13 +397,12 @@ private fun HexPageRow(
             text = baseAddr.toString(16).uppercase().padStart(4, '0'),
             color = colors.hexHeaderText,
             fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
             textAlign = TextAlign.End,
             modifier = Modifier
                 .width(offsetWidth)
-                .background(colors.hexHeaderBg)
-                .padding(end = 6.dp, top = 5.dp, bottom = 5.dp),
+                .padding(end = 8.dp, top = 3.dp, bottom = 3.dp),
         )
 
         for (col in 0 until bytesPerRow) {
@@ -427,6 +421,7 @@ private fun HexPageRow(
                 fontSize = cellFontSize,
                 isDirty = idx in dirtyIndices,
                 isProtected = isProtected(idx),
+                isProtectableWritable = isProtectableWritable(idx),
                 isSelected = idx in selectedIndices,
                 isSearchMatch = idx in searchMatchedIndices,
                 isActiveSearchMatch = activeSearchMatchRange != null && idx in activeSearchMatchRange,
@@ -438,13 +433,7 @@ private fun HexPageRow(
             )
         }
 
-        Box(
-            modifier = Modifier
-                .padding(horizontal = 6.dp)
-                .width(1.dp)
-                .height(26.dp)
-                .background(Color(0xFF888888)),
-        )
+        Spacer(modifier = Modifier.width(12.dp))
 
         val asciiAnnotated = buildAnnotatedString {
             for (col in 0 until bytesPerRow) {
@@ -491,6 +480,7 @@ private fun HexByteCell(
     fontSize: TextUnit,
     isDirty: Boolean,
     isProtected: Boolean,
+    isProtectableWritable: Boolean,
     isSelected: Boolean,
     isSearchMatch: Boolean,
     isActiveSearchMatch: Boolean,
@@ -503,35 +493,40 @@ private fun HexByteCell(
     val colors = LocalSleColors.current
     val bg = when {
         isSelected && isDirty -> colors.changedCellBg
-        isSelected -> colors.selectedCellBg
         isDirty -> colors.changedCellBg
+        isSelected -> colors.selectedCellBg
         isSearchMatch -> colors.searchMatchBg
-        else -> colors.inputBg
+        isProtected -> colors.protectedRed.copy(alpha = 0.16f)
+        isProtectableWritable -> colors.paneBorder.copy(alpha = 0.70f)
+        else -> Color.Transparent
     }
     val fg = when {
         isDirty -> colors.changedCellFg
         isProtected -> colors.protectedRed
+        isSelected -> colors.textPrimary
         else -> colors.textPrimary
     }
-    val weight = if (isDirty || isProtected || isSelected || isSearchMatch) FontWeight.Bold else FontWeight.SemiBold
+    val weight = if (isDirty || isProtected || isSelected || isSearchMatch) FontWeight.Bold else FontWeight.Normal
     val borderColor = when {
         isInlineEditing -> Color(0xFF4AA3FF)
         isActiveSearchMatch -> colors.searchActiveBorder
-        isSelected -> colors.selectedCellBorder
         isSearchMatch -> colors.searchActiveBorder.copy(alpha = 0.7f)
-        else -> colors.buttonBorder
+        else -> Color.Transparent
     }
-    val borderWidth = if (isInlineEditing || isActiveSearchMatch || isSelected) 1.5.dp else 1.dp
+    val borderWidth = if (isInlineEditing || isActiveSearchMatch) 1.5.dp else 0.dp
 
     var lastModifiers by remember { mutableStateOf(PointerKeyboardModifiers(0)) }
 
     Box(
         modifier = Modifier
             .width(cellWidth)
-            .padding(horizontal = 1.5.dp)
+            .padding(horizontal = 1.dp, vertical = 1.dp)
             .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
-            .background(bg, RoundedCornerShape(2.dp))
-            .border(borderWidth, borderColor, RoundedCornerShape(2.dp))
+            .background(bg, RoundedCornerShape(4.dp))
+            .then(
+                if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, RoundedCornerShape(4.dp))
+                else Modifier,
+            )
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -547,7 +542,7 @@ private fun HexByteCell(
                 val ctrl = lastModifiers.isCtrlPressed || lastModifiers.isMetaPressed
                 onInteract(shift, ctrl)
             }
-            .padding(vertical = 5.dp),
+            .padding(vertical = 2.5.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (!isInlineEditing) {

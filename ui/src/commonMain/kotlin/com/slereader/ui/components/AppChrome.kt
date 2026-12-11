@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -560,10 +562,28 @@ internal fun StatusBar(state: SleAppState) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(end = 8.dp),
         )
-        SleButton(
-            text = state.tr("btn.clear_log"),
-            onClick = state::clearLogs,
-            padding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val clipboard = LocalClipboardManager.current
+            SleButton(
+                text = state.tr("btn.copy_log").takeIf { it != "btn.copy_log" } ?: "Copy log",
+                onClick = {
+                    val text = state.logs.joinToString("\n") { entry ->
+                        val ts = state.platform.formatTimestamp(entry.timestampEpochMs)
+                        "[$ts] ${entry.message.trim()}"
+                    }
+                    clipboard.setText(AnnotatedString(text))
+                },
+                enabled = state.logs.isNotEmpty(),
+                padding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+            )
+            SleButton(
+                text = state.tr("btn.clear_log"),
+                onClick = state::clearLogs,
+                padding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+            )
+        }
     }
 }

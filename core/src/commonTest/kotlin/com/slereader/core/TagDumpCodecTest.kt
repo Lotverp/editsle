@@ -6,6 +6,8 @@ import com.slereader.core.model.Page16
 import com.slereader.core.model.ProtectionMap
 import com.slereader.core.model.SecurityMemory
 import com.slereader.core.protocol.ChipDataDecoder
+import com.slereader.core.storage.BinCodec
+import com.slereader.core.storage.TagDiffCodec
 import com.slereader.core.storage.TagDumpCodec
 import com.slereader.core.storage.TagDumpFormat
 import kotlinx.serialization.json.Json
@@ -108,5 +110,54 @@ class TagDumpCodecTest {
         val report = TagDumpCodec.exportTextReport(snap)
         assertTrue(report.contains("0x0105"), "Expected 0x0105 in report:\n$report")
         assertTrue(report.contains("0x03FC"), "Expected 0x03FC in report:\n$report")
+    }
+
+    @Test
+    fun imports_bin_hex_json_and_txt_round_trips() {
+        val mem = ByteArray(256) { 0xFF.toByte() }.apply {
+            this[0] = 0xA2.toByte()
+            this[1] = 0x13
+            this[2] = 0x10
+            this[3] = 0x91.toByte()
+            this[0x20] = 0x48
+            this[0x21] = 0x49
+        }
+        val snap = CardSnapshot(
+            cardType = CardType.SLE4442,
+            atr = null,
+            mainMemory = mem,
+            pages = Page16.fromMemory(mem),
+            protectionMap = null,
+            securityMemory = null,
+            isAuthenticated = false,
+            chipInfo = ChipDataDecoder.decode(null, CardType.SLE4442, mem),
+        )
+
+        for (format in TagDumpFormat.entries) {
+            val exported = TagDumpCodec.export(snap, format)
+            val reimported = TagDumpCodec.import("dump.${format.extension}", exported)
+            assertEquals(CardType.SLE4442, reimported.cardType, "Format $format")
+            assertContentEquals(mem, reimported.mainMemory, "Format $format")
+        }
+    }
+
+    @Test
+    fun computes_byte_diff_between_two_snapshots() {
+        val memA = ByteArray(256) { 0xFF.toByte() }
+        val memB = ByteArray(256) { 0xFF.toByte() }.apply {
+            this[0x20] = 0x41
+            this[0x25] = 0x42
+        }
+        val snapA = BinCodec.importBin(memA, CardType.SLE4442)
+        val snapB = BinCodec.importBin(memB, CardType.SLE4442)
+
+        val diff = TagDiffCodec.compute("a.bin", snapA, "b.bin", snapB)
+        assertEquals(2, diff.changedCount)
+        assertEquals(254, diff.identicalCount)
+        assertEquals(setOf(0x20, 0x25), diff.changedIndices)
+        val changedRows = diff.rows.filter { it.hasChanges }
+        assertEquals(1, changedRows.size)
+        assertEquals(0x20, changedRows.first().offset)
+        assertEquals(setOf(0, 5), changedRows.first().changedCols)
     }
 }

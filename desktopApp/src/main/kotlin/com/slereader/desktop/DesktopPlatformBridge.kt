@@ -12,8 +12,11 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 import java.io.FilenameFilter
+import java.io.PrintWriter
+import java.io.StringWriter
 import java.net.URI
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -28,22 +31,82 @@ class DesktopPlatformBridge : PlatformBridge {
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
         .withZone(ZoneId.systemDefault())
 
-    private val settingsFile: File by lazy {
+    private val baseDir: File by lazy {
         val os = System.getProperty("os.name").lowercase()
-        val baseDir = if ("win" in os) {
+        val dir = if ("win" in os) {
             val appData = System.getenv("APPDATA") ?: System.getProperty("user.home")
             File(appData, "sle_suite")
         } else {
             File(System.getProperty("user.home"), ".config/sle_suite")
         }
-        baseDir.mkdirs()
+        dir.mkdirs()
+        dir
+    }
+
+    private val settingsFile: File by lazy {
         File(baseDir, "settings.json")
     }
 
-    override suspend fun pickBinToOpen(): OpenedBinFile? = withContext(Dispatchers.Main) {
-        val dialog = FileDialog(null as Frame?, "Import .bin", FileDialog.LOAD)
+    private val pinVaultFile: File by lazy {
+        File(baseDir, "pin_vault.json")
+    }
+
+    private val logLock = Any()
+    private var sessionHeaderWritten = false
+
+    private val logFile: File by lazy {
+        val logsDir = File(baseDir, "logs")
+        logsDir.mkdirs()
+        File(logsDir, "editsle.log")
+    }
+
+    override val logFilePath: String get() = logFile.absolutePath
+
+    private fun ensureSessionHeaderLocked() {
+        if (sessionHeaderWritten) return
+        sessionHeaderWritten = true
+        val started = DateTimeFormatter.ISO_OFFSET_DATE_TIME
+            .withZone(ZoneId.systemDefault())
+            .format(Instant.now())
+        val os = "${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")})"
+        val javaInfo = "Java ${System.getProperty("java.version")} (${System.getProperty("java.vendor")})"
+        logFile.appendText("\n=== editsle session started $started | $os | $javaInfo ===\n")
+    }
+
+    override fun appendLogLine(line: String) {
+        synchronized(logLock) {
+            runCatching {
+                ensureSessionHeaderLocked()
+                logFile.appendText("$line\n")
+            }
+        }
+    }
+
+    fun logException(context: String, throwable: Throwable) {
+        synchronized(logLock) {
+            runCatching {
+                ensureSessionHeaderLocked()
+                val ts = formatTimestamp(System.currentTimeMillis())
+                val sw = StringWriter()
+                throwable.printStackTrace(PrintWriter(sw))
+                logFile.appendText("[$ts] UNCAUGHT ERROR ($context):\n$sw\n")
+            }
+        }
+    }
+
+    override suspend fun pickBinToOpen(): OpenedBinFile? =
+        pickTagFileToOpen(listOf("bin"))
+
+    override suspend fun pickTagFileToOpen(extensions: List<String>): OpenedBinFile? = withContext(Dispatchers.Main) {
+        val exts = extensions.map { it.trimStart('.').lowercase() }.toSet()
+        val dialog = FileDialog(null as Frame?, "Import Tag Dump", FileDialog.LOAD)
         val (dir, fileName) = try {
-            dialog.filenameFilter = FilenameFilter { _, name -> name.lowercase().endsWith(".bin") }
+            if (exts.isNotEmpty()) {
+                dialog.filenameFilter = FilenameFilter { _, name ->
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                    ext in exts
+                }
+            }
             dialog.isVisible = true
             dialog.directory to dialog.file
         } finally {
@@ -94,10 +157,10 @@ class DesktopPlatformBridge : PlatformBridge {
     }
 
     override fun loadSettings(): AppSettings {
-        if (!settingsFile.isFile) return AppSettings(language = "en")
+        if (!settingsFile.isFile) return AppSettings()
         return runCatching {
             json.decodeFromString<AppSettings>(settingsFile.readText(Charsets.UTF_8))
-        }.getOrElse { AppSettings(language = "en") }
+        }.getOrElse { AppSettings() }
     }
 
     override fun saveSettings(settings: AppSettings) {
@@ -107,8 +170,28 @@ class DesktopPlatformBridge : PlatformBridge {
         }
     }
 
+    override fun loadPinVault(): String? = runCatching {
+        if (pinVaultFile.isFile) pinVaultFile.readText(Charsets.UTF_8) else null
+    }.getOrNull()
+
+    override fun savePinVault(payload: String) {
+        runCatching {
+            pinVaultFile.parentFile?.mkdirs()
+            pinVaultFile.writeText(payload, Charsets.UTF_8)
+        }
+    }
+
+    override fun currentTimeMillis(): Long = System.currentTimeMillis()
+
     override fun formatTimestamp(epochMs: Long): String =
         timeFormatter.format(Instant.ofEpochMilli(epochMs))
+
+    override fun formatShortDate(epochMs: Long, todayLabel: String): String {
+        val zone = ZoneId.systemDefault()
+        val date = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+        val today = LocalDate.now(zone)
+        return if (date == today) todayLabel else date.format(DateTimeFormatter.ofPattern("dd/MM"))
+    }
 
     override fun openExternalUrl(url: String) {
         val uri = runCatching { URI(url) }.getOrNull() ?: return

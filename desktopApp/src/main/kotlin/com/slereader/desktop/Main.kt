@@ -74,7 +74,15 @@ private fun detectScreenWindowMetrics(): WindowMetrics {
     }
 }
 
-fun main() = application {
+fun main() {
+    val platform = DesktopPlatformBridge()
+    val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+        platform.logException("Thread ${thread.name}", throwable)
+        previousHandler?.uncaughtException(thread, throwable)
+    }
+
+    application {
     val initialMetrics = remember { detectScreenWindowMetrics() }
     val windowState = rememberWindowState(
         width = initialMetrics.widthDp.dp,
@@ -100,7 +108,7 @@ fun main() = application {
     Window(
         onCloseRequest = shutdownAndExit,
         state = windowState,
-        title = "editsle",
+        title = "Editsle",
         icon = iconPainter,
     ) {
         LaunchedEffect(initialMetrics) {
@@ -110,7 +118,6 @@ fun main() = application {
         val scope = rememberCoroutineScope()
         val appState = remember {
             val logger = InMemoryCardLogger()
-            val platform = DesktopPlatformBridge()
             val catalog = I18nCatalog(
                 source = DesktopI18nSource(),
                 initialLanguage = "en",
@@ -143,8 +150,10 @@ fun main() = application {
         CompositionLocalProvider(LocalDensity provides scaledDensity) {
             SleMainScreen(
                 state = appState,
+                appIcon = iconPainter,
                 onExitRequested = shutdownAndExit,
             )
         }
+    }
     }
 }

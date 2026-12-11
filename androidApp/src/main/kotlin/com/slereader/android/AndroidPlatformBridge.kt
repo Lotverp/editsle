@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -64,12 +65,14 @@ class AndroidPlatformBridge(
             pendingSaveDeferred = null
         }
 
-    override suspend fun pickBinToOpen(): OpenedBinFile? {
+    override suspend fun pickBinToOpen(): OpenedBinFile? = pickTagFileToOpen()
+
+    override suspend fun pickTagFileToOpen(extensions: List<String>): OpenedBinFile? {
         val deferred = CompletableDeferred<Uri?>()
         pendingOpenDeferred?.cancel()
         pendingOpenDeferred = deferred
         withContext(Dispatchers.Main) {
-            openLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+            openLauncher.launch(arrayOf("application/octet-stream", "application/json", "text/plain", "*/*"))
         }
         val uri = deferred.await() ?: return null
         val bytes = withContext(Dispatchers.IO) {
@@ -115,10 +118,10 @@ class AndroidPlatformBridge(
     }
 
     override fun loadSettings(): AppSettings {
-        val raw = prefs.getString("settings_json", null) ?: return AppSettings(language = "en")
+        val raw = prefs.getString("settings_json", null) ?: return AppSettings()
         return runCatching {
             json.decodeFromString<AppSettings>(raw)
-        }.getOrElse { AppSettings(language = "en") }
+        }.getOrElse { AppSettings() }
     }
 
     override fun saveSettings(settings: AppSettings) {
@@ -128,8 +131,25 @@ class AndroidPlatformBridge(
         }
     }
 
+    override fun loadPinVault(): String? = prefs.getString("pin_vault_json", null)
+
+    override fun savePinVault(payload: String) {
+        runCatching {
+            prefs.edit { putString("pin_vault_json", payload) }
+        }
+    }
+
+    override fun currentTimeMillis(): Long = System.currentTimeMillis()
+
     override fun formatTimestamp(epochMs: Long): String =
         timeFormatter.format(Instant.ofEpochMilli(epochMs))
+
+    override fun formatShortDate(epochMs: Long, todayLabel: String): String {
+        val zone = ZoneId.systemDefault()
+        val date = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+        val today = LocalDate.now(zone)
+        return if (date == today) todayLabel else date.format(DateTimeFormatter.ofPattern("dd/MM"))
+    }
 
     override fun openExternalUrl(url: String) {
         runCatching {

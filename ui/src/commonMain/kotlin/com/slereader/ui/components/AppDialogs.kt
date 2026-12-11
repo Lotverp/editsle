@@ -1,5 +1,7 @@
 package com.slereader.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,7 +9,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -23,10 +27,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.slereader.core.model.CardType
 import com.slereader.core.protocol.toHexString
 import com.slereader.core.storage.TagDumpFormat
+import com.slereader.ui.state.DumpApplyScope
 import com.slereader.ui.state.SleAppState
 import com.slereader.ui.theme.LocalSleColors
 
@@ -165,6 +172,140 @@ internal fun SleAppDialogs(state: SleAppState) {
         )
     }
 
+    state.pendingWriteFromFilePlan?.let { plan ->
+        var backupFormatMenu by remember { mutableStateOf(false) }
+        val is2Wire = state.sessionState.snapshot?.cardType?.is2WireFamily == true
+        AlertDialog(
+            onDismissRequest = state::cancelWriteFromFile,
+            title = {
+                Text(
+                    text = state.trOr("title.write_from_file", "Write from File"),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${state.trOr("label.source_file", "Source file")}: ${plan.sourceFileName} (${plan.previewMemory.size} B)",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                    )
+                    if (is2Wire) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = state.trOr("label.write_scope", "Write scope"),
+                                fontSize = 12.5.sp,
+                                color = colors.textPrimary.copy(alpha = 0.75f),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SleButton(
+                                    text = state.trOr("scope.all_writable", "All writable"),
+                                    enabled = state.writeFromFileScope != DumpApplyScope.ALL_WRITABLE,
+                                    onClick = { state.updateWriteFromFileScope(DumpApplyScope.ALL_WRITABLE) },
+                                )
+                                SleButton(
+                                    text = state.trOr("scope.data_only", "Data only (0x20–0xFF)"),
+                                    enabled = state.writeFromFileScope != DumpApplyScope.DATA_AREA_ONLY,
+                                    onClick = { state.updateWriteFromFileScope(DumpApplyScope.DATA_AREA_ONLY) },
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.inputBg, RoundedCornerShape(6.dp))
+                            .border(1.dp, colors.paneBorder, RoundedCornerShape(6.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "${state.trOr("label.bytes_to_write", "Bytes to write")}: ${plan.writeCount}" +
+                                if (plan.writeRangesSummary.isNotEmpty()) " [${plan.writeRangesSummary}]" else "",
+                            color = colors.pscOkGreen,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "${state.trOr("label.bytes_skipped", "Skipped (locked / excluded)")}: ${plan.skippedCount}" +
+                                if (plan.skippedRangesSummary.isNotEmpty()) " [${plan.skippedRangesSummary}]" else "",
+                            color = if (plan.skippedCount > 0) colors.pendingAmber else colors.textPrimary.copy(alpha = 0.75f),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.5.sp,
+                        )
+                        Text(
+                            text = "${state.trOr("label.bytes_identical", "Already identical")}: ${plan.identicalCount}",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.5.sp,
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SleButton(
+                            text = state.trOr("btn.dump_pre_write", "Save Pre-Write Backup (.bin)"),
+                            onClick = { state.dumpPreWriteBackup(TagDumpFormat.BIN) },
+                        )
+                        Box {
+                            SleButton(
+                                text = "${state.trOr("btn.other", "Other")} ▼",
+                                onClick = { backupFormatMenu = !backupFormatMenu },
+                            )
+                            DropdownMenu(
+                                expanded = backupFormatMenu,
+                                onDismissRequest = { backupFormatMenu = false },
+                                containerColor = colors.buttonBg,
+                            ) {
+                                TagDumpFormat.entries.forEach { fmt ->
+                                    DropdownMenuItem(
+                                        text = { Text(fmt.label, color = colors.textPrimary) },
+                                        onClick = {
+                                            backupFormatMenu = false
+                                            state.dumpPreWriteBackup(fmt)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    state.preWriteBackupSavedPath?.let { savedPath ->
+                        Text(
+                            text = "${state.trOr("msg.backup_saved", "Pre-write backup saved")}: $savedPath",
+                            color = colors.pscOkGreen,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SleButton(
+                        text = state.trOr("btn.stage_in_editor", "Stage in Grid"),
+                        enabled = plan.writeCount > 0,
+                        onClick = state::stageWriteFromFileToEditor,
+                    )
+                    SleButton(
+                        text = state.trOr("btn.confirm_write", "Write to Card"),
+                        enabled = plan.writeCount > 0,
+                        onClick = state::confirmWriteFromFile,
+                    )
+                }
+            },
+            dismissButton = {
+                SleButton(
+                    text = state.tr("dialog.cancel"),
+                    onClick = state::cancelWriteFromFile,
+                )
+            },
+        )
+    }
+
     if (state.lastAttemptConfirmStep == 1) {
         val pinHex = state.pendingLastAttemptPsc?.toHexString(" ") ?: ""
         AlertDialog(
@@ -174,6 +315,8 @@ internal fun SleAppDialogs(state: SleAppState) {
                     text = state.trOr("msg.last_attempt_step1_title", "WARNING: Last Attempt Remaining (1 Left)"),
                     color = colors.protectedRed,
                     fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    lineHeight = 21.sp,
                 )
             },
             text = {
@@ -207,6 +350,8 @@ internal fun SleAppDialogs(state: SleAppState) {
                     text = state.trOr("msg.last_attempt_step2_title", "Final Confirmation (2/2) — Last Attempt"),
                     color = colors.protectedRed,
                     fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    lineHeight = 21.sp,
                 )
             },
             text = {
@@ -248,6 +393,138 @@ internal fun SleAppDialogs(state: SleAppState) {
                 SleButton(
                     text = state.tr("dialog.cancel"),
                     onClick = state::cancelLastAttemptConfirmation,
+                )
+            },
+        )
+    }
+
+    if (state.showMasterPasswordDialog) {
+        var password by remember(state.showMasterPasswordDialog, state.masterPasswordDialogIsSetup) { mutableStateOf("") }
+        var confirmPassword by remember(state.showMasterPasswordDialog, state.masterPasswordDialogIsSetup) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = state::dismissMasterPasswordDialog,
+            title = {
+                Text(
+                    text = if (state.masterPasswordDialogIsSetup) {
+                        state.trOr("btn.setup_vault", "Imposta password master")
+                    } else {
+                        state.trOr("btn.unlock_vault", "Sblocca archivio")
+                    },
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = state.trOr("label.vault_protected_hint", "Archivio protetto da password master."),
+                        fontSize = 13.sp,
+                    )
+                    SleCompactInput(
+                        value = password,
+                        onValueChange = { password = it },
+                        placeholder = state.trOr("label.master_password", "Password master"),
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (state.masterPasswordDialogIsSetup) {
+                        SleCompactInput(
+                            value = confirmPassword,
+                            onValueChange = { confirmPassword = it },
+                            placeholder = state.trOr("label.confirm_master_password", "Conferma password master"),
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    state.masterPasswordError?.let { err ->
+                        Text(text = err, color = colors.protectedRed, fontSize = 12.5.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                SleButton(
+                    text = state.tr("dialog.ok"),
+                    onClick = {
+                        state.submitMasterPassword(
+                            password = password,
+                            confirmPassword = if (state.masterPasswordDialogIsSetup) confirmPassword else null,
+                        )
+                    },
+                )
+            },
+            dismissButton = {
+                SleButton(
+                    text = state.tr("dialog.cancel"),
+                    onClick = state::dismissMasterPasswordDialog,
+                )
+            },
+        )
+    }
+
+    if (state.showAddPinDialog) {
+        var label by remember(state.showAddPinDialog) { mutableStateOf(state.addPinInitialLabel) }
+        var selectedType by remember(state.showAddPinDialog) { mutableStateOf(state.addPinInitialCardType) }
+        var pscHex by remember(state.showAddPinDialog) { mutableStateOf(state.addPinInitialPscHex) }
+        AlertDialog(
+            onDismissRequest = state::dismissAddPinDialog,
+            title = {
+                Text(
+                    text = if (state.editingPinId != null) {
+                        state.trOr("btn.edit_pin", "Edit PIN")
+                    } else {
+                        state.trOr("btn.add_pin", "+ Add PIN")
+                    },
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(text = state.trOr("label.pin_name", "Name / Label"), fontSize = 12.5.sp)
+                    SleCompactInput(
+                        value = label,
+                        onValueChange = { label = it },
+                        placeholder = "e.g. Client 000142",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(text = state.trOr("label.chip", "Chip"), fontSize = 12.5.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(CardType.SLE4442, CardType.SLE5542, CardType.SLE4428, CardType.SLE5528).forEach { chip ->
+                            SleButton(
+                                text = chip.displayName,
+                                onClick = {
+                                    selectedType = chip
+                                    if (chip.pscLengthBytes == 2 && pscHex.trim().split(Regex("\\s+")).size > 2) {
+                                        pscHex = "FF FF"
+                                    } else if (chip.pscLengthBytes == 3 && pscHex.trim().split(Regex("\\s+")).size < 3) {
+                                        pscHex = "FF FF FF"
+                                    }
+                                },
+                                enabled = selectedType != chip,
+                            )
+                        }
+                    }
+                    Text(text = state.tr("label.psc"), fontSize = 12.5.sp)
+                    SleCompactInput(
+                        value = pscHex,
+                        onValueChange = { raw ->
+                            val filtered = raw.uppercase().filter { it in '0'..'9' || it in 'A'..'F' || it == ' ' }
+                            if (filtered.length <= 12) pscHex = filtered
+                        },
+                        placeholder = if (selectedType.pscLengthBytes == 2) "FF FF" else "FF FF FF",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                SleButton(
+                    text = state.tr("dialog.ok"),
+                    enabled = label.isNotBlank(),
+                    onClick = { state.saveNewPin(label, selectedType, pscHex) },
+                )
+            },
+            dismissButton = {
+                SleButton(
+                    text = state.tr("dialog.cancel"),
+                    onClick = state::dismissAddPinDialog,
                 )
             },
         )

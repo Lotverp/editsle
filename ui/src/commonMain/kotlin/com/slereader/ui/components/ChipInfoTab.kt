@@ -94,13 +94,29 @@ private fun SecurityMemoryLines(
     sm: SecurityMemory,
     tr: (String) -> String,
 ) {
-    val colors = LocalSleColors.current
     KeyValueLine(tr("label.raw"), sm.rawBytes.toHexString(" "))
+    AttemptsRemainingRow(cardType = cardType, attemptsRemaining = sm.attemptsRemaining, tr = tr)
 
+    if (sm.rawPscBytes.isNotEmpty()) {
+        PscMemoryRow(
+            pscHex = sm.rawPscBytes.toHexString(" "),
+            isAllFf = sm.rawPscBytes.all { it == 0xFF.toByte() },
+            label = tr("label.psc_mem"),
+        )
+    }
+}
+
+@Composable
+private fun AttemptsRemainingRow(
+    cardType: CardType,
+    attemptsRemaining: Int,
+    tr: (String) -> String,
+) {
+    val colors = LocalSleColors.current
     val attemptsColor = when {
-        sm.attemptsRemaining >= 3 -> Color(0xFF7DFF7D)
-        sm.attemptsRemaining == 2 -> Color(0xFFFFDD7D)
-        sm.attemptsRemaining == 1 -> Color(0xFFFFB84D)
+        attemptsRemaining >= 3 -> Color(0xFF7DFF7D)
+        attemptsRemaining == 2 -> Color(0xFFFFDD7D)
+        attemptsRemaining == 1 -> Color(0xFFFFB84D)
         else -> Color(0xFFFF4D4D)
     }
     val attemptsLabel = if (cardType.is3WireFamily) {
@@ -122,7 +138,7 @@ private fun SecurityMemoryLines(
         )
         Box(modifier = Modifier.weight(0.58f), contentAlignment = Alignment.CenterStart) {
             Text(
-                text = "${sm.attemptsRemaining}",
+                text = "$attemptsRemaining",
                 color = Color.Black,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
@@ -131,14 +147,6 @@ private fun SecurityMemoryLines(
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
-    }
-
-    if (sm.rawPscBytes.isNotEmpty()) {
-        PscMemoryRow(
-            pscHex = sm.rawPscBytes.toHexString(" "),
-            isAllFf = sm.rawPscBytes.all { it == 0xFF.toByte() },
-            label = tr("label.psc_mem"),
-        )
     }
 }
 

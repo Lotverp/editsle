@@ -14,6 +14,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.res.painterResource
 import com.slereader.core.logging.InMemoryCardLogger
 import com.slereader.core.storage.I18nCatalog
 import com.slereader.ui.SleMainScreen
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
 
             SleMainScreen(
                 state = appState,
+                appIcon = painterResource(R.drawable.ic_launcher_foreground),
                 onExitRequested = { finish() },
             )
         }

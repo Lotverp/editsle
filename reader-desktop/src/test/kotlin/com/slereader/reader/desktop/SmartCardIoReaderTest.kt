@@ -190,4 +190,99 @@ class SmartCardIoReaderTest {
         assertTrue(card2.disconnected)
         assertFalse(card1.disconnected)
     }
+
+    @Test
+    fun acr38_recovers_via_direct_set_card_type_ioctl_and_reconnects_t0() = runTest {
+        val mock4442 = MockSle4442CardState()
+        val realCard = FakeCard(mock4442)
+        var cardTypeConfigured = false
+        val receivedControlCodes = mutableListOf<Int>()
+        val receivedPayloads = mutableListOf<ByteArray>()
+
+        val directCard = object : Card() {
+            override fun getATR(): ATR = ATR(ByteArray(0))
+            override fun getProtocol(): String = "DIRECT"
+            override fun getBasicChannel(): CardChannel = throw UnsupportedOperationException()
+            override fun openLogicalChannel(): CardChannel = throw UnsupportedOperationException()
+            override fun beginExclusive() {}
+            override fun endExclusive() {}
+            override fun transmitControlCommand(controlCode: Int, command: ByteArray): ByteArray {
+                receivedControlCodes += controlCode
+                receivedPayloads += command.copyOf()
+                if (command.isNotEmpty() && command[0] == 0x06.toByte()) {
+                    cardTypeConfigured = true
+                }
+                return ByteArray(0)
+            }
+            override fun disconnect(reset: Boolean) {}
+        }
+
+        val acr38Terminal = object : CardTerminal() {
+            override fun getName(): String = "ACS ACR38U 0"
+            override fun isCardPresent(): Boolean = true
+            override fun waitForCardPresent(timeout: Long): Boolean = true
+            override fun waitForCardAbsent(timeout: Long): Boolean = false
+            override fun connect(protocol: String): Card {
+                if (protocol == "DIRECT") return directCard
+                if (!cardTypeConfigured) {
+                    throw JavaxCardException("connect() failed", RuntimeException("SCARD_W_UNRESPONSIVE_CARD"))
+                }
+                return realCard
+            }
+        }
+
+        val diagnostics = mutableListOf<String>()
+        val reader = SmartCardIoReader(DesktopTerminalProvider { listOf(acr38Terminal) }, Dispatchers.Unconfined) {
+            diagnostics += it
+        }
+        val device = reader.listReaders().single()
+        val conn = reader.connect(device)
+
+        assertTrue(cardTypeConfigured)
+        assertEquals(listOf(SmartCardIoReader.scardCtlCode(2060)), receivedControlCodes)
+        assertContentEquals(byteArrayOf(0x06, 0x00, 0x00, 0x00), receivedPayloads.single())
+        assertContentEquals(mock4442.atr, conn.atr)
+        assertTrue(diagnostics.any { "IOCTL_SMARTCARD_SET_CARD_TYPE" in it })
+        conn.close()
+    }
+
+    @Test
+    fun never_returns_raw_direct_card_when_standard_protocols_always_fail() = runTest {
+        var directResetCalled = false
+        val directCard = object : Card() {
+            override fun getATR(): ATR = ATR(ByteArray(0))
+            override fun getProtocol(): String = "DIRECT"
+            override fun getBasicChannel(): CardChannel = throw UnsupportedOperationException()
+            override fun openLogicalChannel(): CardChannel = throw UnsupportedOperationException()
+            override fun beginExclusive() {}
+            override fun endExclusive() {}
+            override fun transmitControlCommand(controlCode: Int, command: ByteArray): ByteArray {
+                throw JavaxCardException("Unsupported IOCTL")
+            }
+            override fun disconnect(reset: Boolean) {
+                if (reset) directResetCalled = true
+            }
+        }
+
+        val brokenTerminal = object : CardTerminal() {
+            override fun getName(): String = "ACS ACR38U 0"
+            override fun isCardPresent(): Boolean = true
+            override fun waitForCardPresent(timeout: Long): Boolean = true
+            override fun waitForCardAbsent(timeout: Long): Boolean = false
+            override fun connect(protocol: String): Card {
+                if (protocol == "DIRECT") return directCard
+                throw JavaxCardException("connect() failed", RuntimeException("SCARD_W_UNRESPONSIVE_CARD"))
+            }
+        }
+
+        val reader = SmartCardIoReader(DesktopTerminalProvider { listOf(brokenTerminal) }, Dispatchers.Unconfined)
+        val device = reader.listReaders().single()
+
+        val ex = assertFailsWith<CardException.TransportError> {
+            reader.connect(device)
+        }
+        assertEquals("msg.error_connect", ex.messageKey)
+        assertTrue(ex.message.contains("SCARD_W_UNRESPONSIVE_CARD"))
+        assertTrue(directResetCalled)
+    }
 }

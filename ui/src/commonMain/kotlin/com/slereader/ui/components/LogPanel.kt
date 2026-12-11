@@ -3,11 +3,14 @@ package com.slereader.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,24 +39,40 @@ fun LogPanel(
         }
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.logBg)
             .border(1.dp, colors.protectionCellBorder)
             .padding(6.dp),
     ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            items(state.logs.size, key = { state.logs[it].id }) { index ->
-                val entry = state.logs[index]
-                LogLine(
-                    entry = entry,
-                    timestamp = state.platform.formatTimestamp(entry.timestampEpochMs),
-                    softWrap = softWrap,
+        state.platform.logFilePath?.let { path ->
+            SelectionContainer {
+                Text(
+                    text = "Log file: $path",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = if (softWrap) 12.sp else 13.sp,
+                    color = colors.logDefault,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                 )
+            }
+            HorizontalDivider(color = colors.protectionCellBorder, modifier = Modifier.padding(bottom = 4.dp))
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            SelectionContainer(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(state.logs.size, key = { state.logs[it].id }) { index ->
+                        val entry = state.logs[index]
+                        LogLine(
+                            entry = entry,
+                            timestamp = state.platform.formatTimestamp(entry.timestampEpochMs),
+                            softWrap = softWrap,
+                        )
+                    }
+                }
             }
         }
     }
