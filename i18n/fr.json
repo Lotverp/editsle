@@ -323,9 +323,9 @@
     "status.card_inserted": "Carte insérée",
     "status.reader_connected": "Lecteur connecté",
     "status.disconnected": "Déconnecté",
-    "title.saved_pins": "PIN enregistrés",
-    "btn.add_pin": "+ Ajouter un PIN",
-    "label.vault_protected_hint": "Base locale de PIN enregistrés.",
+    "title.saved_pins": "Mots de passe",
+    "btn.add_pin": "+ Ajouter mot de passe",
+    "label.vault_protected_hint": "Base locale de mots de passe enregistrés.",
     "label.last_used_prefix": "Dernière utilisation",
     "label.last_used_never": "Dernière utilisation : jamais",
     "label.today": "aujourd’hui",
@@ -389,5 +389,12 @@
     "btn.download_update": "Télécharger",
     "btn.open_folder": "Ouvrir le dossier",
     "btn.open_release_page": "GitHub",
-    "btn.later": "Plus tard"
+    "btn.later": "Plus tard",
+    "btn.edit_pin": "Modifier mot de passe",
+    "label.password_hex": "Mot de passe",
+    "title.delete_password_step1": "Supprimer le mot de passe (1/2)",
+    "msg.delete_password_step1": "Voulez-vous vraiment supprimer \"%s\" (%s) ?",
+    "title.delete_password_step2": "Confirmation finale (2/2)",
+    "msg.delete_password_step2": "Cela supprimera définitivement \"%s\" de vos mots de passe enregistrés. Continuer ?",
+    "btn.confirm_delete_step2": "Supprimer (2/2)"
 }

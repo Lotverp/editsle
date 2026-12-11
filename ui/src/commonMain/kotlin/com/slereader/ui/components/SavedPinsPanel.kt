@@ -54,7 +54,7 @@ internal fun SavedPinsPanel(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = state.trOr("title.saved_pins", "Saved PINs"),
+            text = state.trOr("title.saved_pins", "Saved Passwords"),
             color = colors.textPrimary,
             fontSize = 15.5.sp,
             fontWeight = FontWeight.SemiBold,
@@ -78,12 +78,12 @@ internal fun SavedPinsPanel(
                     onUse = { state.useSavedPin(entry) },
                     onEdit = { state.openEditPinDialog(entry) },
                     onToggleReveal = { state.togglePinVisibility(entry.id) },
-                    onDelete = { state.deleteSavedPin(entry.id) },
+                    onDelete = { state.requestDeleteSavedPin(entry) },
                 )
             }
         }
 
-        // Bottom Add PIN button + hint
+        // Bottom Add Password button + hint
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -99,14 +99,14 @@ internal fun SavedPinsPanel(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = state.trOr("btn.add_pin", "+ Add PIN"),
+                    text = state.trOr("btn.add_pin", "+ Add Password"),
                     color = colors.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
             }
             Text(
-                text = state.trOr("label.vault_protected_hint", "Local saved PIN database."),
+                text = state.trOr("label.vault_protected_hint", "Local saved passwords database."),
                 color = cs.onSurfaceVariant,
                 fontSize = 11.sp,
                 lineHeight = 14.sp,
@@ -196,15 +196,12 @@ private fun SavedPinCard(
                         .size(18.dp)
                         .clickable(onClick = onToggleReveal),
                 )
-                if (isSelected) {
-                    Text(
-                        text = "×",
-                        color = cs.onSurfaceVariant,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable(onClick = onDelete),
-                    )
-                }
+                TrashIcon(
+                    tint = colors.protectedRed,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clickable(onClick = onDelete),
+                )
             }
         }
 
@@ -235,6 +232,34 @@ private fun SavedPinCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun TrashIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = w * 0.095f
+        // Lid bar + handle
+        drawLine(color = tint, start = Offset(w * 0.14f, h * 0.24f), end = Offset(w * 0.86f, h * 0.24f), strokeWidth = stroke)
+        drawLine(color = tint, start = Offset(w * 0.36f, h * 0.13f), end = Offset(w * 0.64f, h * 0.13f), strokeWidth = stroke)
+        drawLine(color = tint, start = Offset(w * 0.36f, h * 0.13f), end = Offset(w * 0.36f, h * 0.24f), strokeWidth = stroke)
+        drawLine(color = tint, start = Offset(w * 0.64f, h * 0.13f), end = Offset(w * 0.64f, h * 0.24f), strokeWidth = stroke)
+        // Bin body
+        val bin = Path().apply {
+            moveTo(w * 0.22f, h * 0.24f)
+            lineTo(w * 0.28f, h * 0.88f)
+            lineTo(w * 0.72f, h * 0.88f)
+            lineTo(w * 0.78f, h * 0.24f)
+        }
+        drawPath(path = bin, color = tint, style = Stroke(width = stroke))
+        // Vertical ribs
+        drawLine(color = tint, start = Offset(w * 0.42f, h * 0.40f), end = Offset(w * 0.44f, h * 0.74f), strokeWidth = stroke * 0.85f)
+        drawLine(color = tint, start = Offset(w * 0.58f, h * 0.40f), end = Offset(w * 0.56f, h * 0.74f), strokeWidth = stroke * 0.85f)
     }
 }
 

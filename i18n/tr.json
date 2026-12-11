@@ -323,9 +323,9 @@
     "status.card_inserted": "Kart takılı",
     "status.reader_connected": "Okuyucu bağlı",
     "status.disconnected": "Bağlı değil",
-    "title.saved_pins": "Kayıtlı PINler",
-    "btn.add_pin": "+ PIN Ekle",
-    "label.vault_protected_hint": "Yerel kayıtlı PIN veritabanı.",
+    "title.saved_pins": "Kayıtlı Şifreler",
+    "btn.add_pin": "+ Şifre Ekle",
+    "label.vault_protected_hint": "Yerel kayıtlı şifre veritabanı.",
     "label.last_used_prefix": "Son kullanım",
     "label.last_used_never": "Son kullanım: hiç",
     "label.today": "bugün",
@@ -389,5 +389,12 @@
     "btn.download_update": "İndir",
     "btn.open_folder": "Klasörü aç",
     "btn.open_release_page": "GitHub",
-    "btn.later": "Sonra"
+    "btn.later": "Sonra",
+    "btn.edit_pin": "Şifreyi Düzenle",
+    "label.password_hex": "Şifre",
+    "title.delete_password_step1": "Kayıtlı Şifreyi Sil (1/2)",
+    "msg.delete_password_step1": "\"%s\" (%s) silinsin mi?",
+    "title.delete_password_step2": "Son Onay (2/2)",
+    "msg.delete_password_step2": "\"%s\" kayıtlı şifrelerden kalıcı olarak silinecek. Devam edilsin mi?",
+    "btn.confirm_delete_step2": "Sil (2/2)"
 }

@@ -553,6 +553,17 @@ class SleAppStateTest {
         // Use button fills PSC and authenticates live card in 1 click
         state.useSavedPin(state.savedPins.first())
         assertTrue(state.sessionState.isAuthenticated)
+
+        // Two-step delete confirmation flow
+        state.requestDeleteSavedPin(state.savedPins.first())
+        assertEquals(1, state.deletePinConfirmStep)
+        assertEquals(1, state.savedPins.size)
+        state.confirmDeletePinStep1()
+        assertEquals(2, state.deletePinConfirmStep)
+        assertEquals(1, state.savedPins.size)
+        state.confirmDeletePinStep2()
+        assertEquals(0, state.deletePinConfirmStep)
+        assertTrue(state.savedPins.isEmpty())
     }
 
     @Test

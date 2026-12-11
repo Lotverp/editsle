@@ -180,7 +180,7 @@ fun SleMainScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 CompactNavPill(
-                                    label = state.trOr("title.saved_pins", "PINs & PSC"),
+                                    label = state.trOr("title.saved_pins", "Passwords"),
                                     selected = compactSection == CompactSection.PSC_AND_PINS,
                                     onClick = { compactSection = CompactSection.PSC_AND_PINS },
                                     modifier = Modifier.weight(1f),

@@ -323,9 +323,9 @@
     "status.card_inserted": "Cartão inserido",
     "status.reader_connected": "Leitor conectado",
     "status.disconnected": "Desconectado",
-    "title.saved_pins": "PINs guardados",
-    "btn.add_pin": "+ Adicionar PIN",
-    "label.vault_protected_hint": "Base de dados local de PINs guardados.",
+    "title.saved_pins": "Palavras-passe guardadas",
+    "btn.add_pin": "+ Adicionar Palavra-passe",
+    "label.vault_protected_hint": "Base de dados local de palavras-passe.",
     "label.last_used_prefix": "Último uso",
     "label.last_used_never": "Último uso: nunca",
     "label.today": "hoje",
@@ -389,5 +389,12 @@
     "btn.download_update": "Transferir",
     "btn.open_folder": "Abrir pasta",
     "btn.open_release_page": "GitHub",
-    "btn.later": "Mais tarde"
+    "btn.later": "Mais tarde",
+    "btn.edit_pin": "Editar Palavra-passe",
+    "label.password_hex": "Palavra-passe",
+    "title.delete_password_step1": "Eliminar Palavra-passe (1/2)",
+    "msg.delete_password_step1": "Tem a certeza de que pretende eliminar \"%s\" (%s)?",
+    "title.delete_password_step2": "Confirmação Final (2/2)",
+    "msg.delete_password_step2": "Isto irá remover permanentemente \"%s\" das palavras-passe guardadas. Continuar?",
+    "btn.confirm_delete_step2": "Eliminar (2/2)"
 }

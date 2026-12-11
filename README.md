@@ -13,7 +13,7 @@ Cross-platform Kotlin Multiplatform / Compose Multiplatform manager for reading,
 | **SLE5528** | 1024 B | — | 2 bytes | Disabled pending physical reader framing verification |
 
 - **Desktop**: PC/SC via `javax.smartcardio` (tested with ACS ACR39U; prefers ACS/ACR readers automatically and displays clean model names).
-- **Android**: Direct USB Host CCID bulk transfers over OTG (`AndroidUsbCcidReader`) with adaptive mobile bottom navigation (`Memory` | `Saved PINs` | `Log`).
+- **Android**: Direct USB Host CCID bulk transfers over OTG (`AndroidUsbCcidReader`) with adaptive mobile bottom navigation (`Memory` | `Passwords` | `Log`).
 
 ---
 
@@ -24,10 +24,10 @@ Cross-platform Kotlin Multiplatform / Compose Multiplatform manager for reading,
 - **Dynamic Chip Display & Override**: Shows `—` until a tag is inserted/read, then displays the detected chip (`SLE4442`, `SLE4428`, etc.) or lets you override manually (`Auto` or explicit chip type).
 - **Card-Swap Recovery**: Automatically reconnects on `SCARD_W_REMOVED_CARD` when swapping cards and pressing **Read**.
 
-### 2. Saved PINs Database
-- **Quick PIN Management**: Store named PIN entries with chip type and last-used date (`today` / `dd/MM`).
-- **One-Click `Use`**: Loads the saved PIN into the PSC fields and immediately authenticates the connected card.
-- **Mask/Reveal, Edit & Delete**: Toggle visibility with the eye icon, edit label/chip/PIN with the pencil icon, or delete selected entries.
+### 2. Saved Passwords Database
+- **Quick Password Management**: Store named password entries with chip type and last-used date (`today` / `dd/MM`).
+- **One-Click `Use`**: Loads the saved password into the PSC fields and immediately authenticates the connected card.
+- **Mask/Reveal, Edit & Two-Step Delete**: Toggle visibility with the eye icon, edit label/chip/password with the pencil icon, or remove entries with the red trash icon and two-step confirmation.
 
 ### 3. Hex / ASCII Memory Editor & Color Coding
 - **16-Column HEX + ASCII Grid** with clear visual states:
@@ -80,7 +80,7 @@ Cross-platform Kotlin Multiplatform / Compose Multiplatform manager for reading,
 
 - `:core` — Card drivers (`Sle4442Card`, `Sle4428Card`), ACS pseudo-APDU codec, ATR detector, ISO/IEC 7816-10 decoder, dump & diff codecs (`.bin`, `.hex`, `.json`, `.txt`), session manager, i18n catalog, and mock test driver.
 - `:reader-desktop` — JVM PC/SC adapter (`javax.smartcardio`).
-- `:ui` — Shared Compose Multiplatform UI, memory editor engine (search, multi-cell selection, bulk replace/pad, dump-apply planning), saved PINs database, themes, and dialogs.
+- `:ui` — Shared Compose Multiplatform UI, memory editor engine (search, multi-cell selection, bulk replace/pad, dump-apply planning), saved passwords database, themes, and dialogs.
 - `:desktopApp` — Compose Desktop entrypoint and native packaging (`.deb`, `.exe`, `.msi`, `.dmg`).
 - `:androidApp` — Android USB Host OTG app and Storage Access Framework (SAF) file I/O.
 - `i18n/` — Localization catalogs (`en`, `es`, `fr`, `ge`, `it`, `pt`, `tr`).

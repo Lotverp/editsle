@@ -323,9 +323,9 @@
     "status.card_inserted": "Card inserted",
     "status.reader_connected": "Reader connected",
     "status.disconnected": "Disconnected",
-    "title.saved_pins": "Saved PINs",
-    "btn.add_pin": "+ Add PIN",
-    "label.vault_protected_hint": "Local saved PIN database.",
+    "title.saved_pins": "Saved Passwords",
+    "btn.add_pin": "+ Add Password",
+    "label.vault_protected_hint": "Local saved passwords database.",
     "label.last_used_prefix": "Last used",
     "label.last_used_never": "Last used: never",
     "label.today": "today",
@@ -389,5 +389,12 @@
     "btn.download_update": "Download",
     "btn.open_folder": "Open Folder",
     "btn.open_release_page": "GitHub",
-    "btn.later": "Later"
+    "btn.later": "Later",
+    "btn.edit_pin": "Edit Password",
+    "label.password_hex": "Password",
+    "title.delete_password_step1": "Delete Saved Password (1/2)",
+    "msg.delete_password_step1": "Are you sure you want to delete \"%s\" (%s)?",
+    "title.delete_password_step2": "Final Confirmation (2/2)",
+    "msg.delete_password_step2": "This will permanently remove \"%s\" from your saved passwords. Continue?",
+    "btn.confirm_delete_step2": "Delete (2/2)"
 }

@@ -470,9 +470,9 @@ internal fun SleAppDialogs(state: SleAppState) {
             title = {
                 Text(
                     text = if (state.editingPinId != null) {
-                        state.trOr("btn.edit_pin", "Edit PIN")
+                        state.trOr("btn.edit_pin", "Edit Password")
                     } else {
-                        state.trOr("btn.add_pin", "+ Add PIN")
+                        state.trOr("btn.add_pin", "+ Add Password")
                     },
                     fontWeight = FontWeight.Bold,
                 )
@@ -503,7 +503,7 @@ internal fun SleAppDialogs(state: SleAppState) {
                             )
                         }
                     }
-                    Text(text = state.tr("label.psc"), fontSize = 12.5.sp)
+                    Text(text = state.trOr("label.password_hex", "Password"), fontSize = 12.5.sp)
                     SleCompactInput(
                         value = pscHex,
                         onValueChange = { raw ->
@@ -526,6 +526,80 @@ internal fun SleAppDialogs(state: SleAppState) {
                 SleButton(
                     text = state.tr("dialog.cancel"),
                     onClick = state::dismissAddPinDialog,
+                )
+            },
+        )
+    }
+
+    if (state.deletePinConfirmStep == 1 && state.pendingDeletePin != null) {
+        val target = state.pendingDeletePin!!
+        AlertDialog(
+            onDismissRequest = state::cancelDeleteSavedPin,
+            title = {
+                Text(
+                    text = state.trOr("title.delete_password_step1", "Delete Saved Password (1/2)"),
+                    color = colors.protectedRed,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                )
+            },
+            text = {
+                Text(
+                    text = state.trOr(
+                        "msg.delete_password_step1",
+                        "Are you sure you want to delete \"%s\" (%s)?",
+                    ).replaceFirst("%s", target.label).replaceFirst("%s", target.cardType.displayName),
+                    fontSize = 13.5.sp,
+                )
+            },
+            confirmButton = {
+                SleButton(
+                    text = state.trOr("btn.proceed_step1", "Proceed (1/2)"),
+                    onClick = state::confirmDeletePinStep1,
+                )
+            },
+            dismissButton = {
+                SleButton(
+                    text = state.tr("dialog.cancel"),
+                    onClick = state::cancelDeleteSavedPin,
+                )
+            },
+        )
+    }
+
+    if (state.deletePinConfirmStep == 2 && state.pendingDeletePin != null) {
+        val target = state.pendingDeletePin!!
+        AlertDialog(
+            onDismissRequest = state::cancelDeleteSavedPin,
+            title = {
+                Text(
+                    text = state.trOr("title.delete_password_step2", "Final Confirmation (2/2)"),
+                    color = colors.protectedRed,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                )
+            },
+            text = {
+                Text(
+                    text = state.trOr(
+                        "msg.delete_password_step2",
+                        "This will permanently remove \"%s\" from your saved passwords. Continue?",
+                    ).replaceFirst("%s", target.label),
+                    color = colors.protectedRed,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.5.sp,
+                )
+            },
+            confirmButton = {
+                SleButton(
+                    text = state.trOr("btn.confirm_delete_step2", "Delete (2/2)"),
+                    onClick = state::confirmDeletePinStep2,
+                )
+            },
+            dismissButton = {
+                SleButton(
+                    text = state.tr("dialog.cancel"),
+                    onClick = state::cancelDeleteSavedPin,
                 )
             },
         )

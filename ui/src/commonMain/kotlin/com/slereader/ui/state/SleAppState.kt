@@ -167,6 +167,10 @@ class SleAppState(
         private set
     var editingPinId by mutableStateOf<String?>(null)
         private set
+    var pendingDeletePin by mutableStateOf<SavedPinEntry?>(null)
+        private set
+    var deletePinConfirmStep by mutableStateOf(0)
+        private set
     var addPinInitialLabel by mutableStateOf("")
         private set
     var addPinInitialCardType by mutableStateOf(CardType.SLE4442)
@@ -766,6 +770,7 @@ class SleAppState(
         pendingWriteFromFilePlan = null
         pendingWriteFromFileSourceName = null
         pendingWriteFromFileSourceMemory = null
+        cancelDeleteSavedPin()
     }
 
     private fun executeAuthenticatePsc(psc: ByteArray) {
@@ -936,6 +941,30 @@ class SleAppState(
             persistVault()
             logger.info(trOr("log.pin_saved_vault", "PIN saved to vault: $trimmedLabel"))
         }
+    }
+
+    fun requestDeleteSavedPin(entry: SavedPinEntry) {
+        pendingDeletePin = entry
+        deletePinConfirmStep = 1
+    }
+
+    fun confirmDeletePinStep1() {
+        if (deletePinConfirmStep == 1 && pendingDeletePin != null) {
+            deletePinConfirmStep = 2
+        }
+    }
+
+    fun confirmDeletePinStep2() {
+        val entry = pendingDeletePin ?: return
+        if (deletePinConfirmStep != 2) return
+        deletePinConfirmStep = 0
+        pendingDeletePin = null
+        deleteSavedPin(entry.id)
+    }
+
+    fun cancelDeleteSavedPin() {
+        deletePinConfirmStep = 0
+        pendingDeletePin = null
     }
 
     fun deleteSavedPin(id: String) {
