@@ -269,10 +269,29 @@ class SleAppState(
     var alertDialogMessage by mutableStateOf<String?>(null)
         private set
 
+    // App Update state
+    var availableUpdate by mutableStateOf<AppUpdateInfo?>(null)
+        private set
+    var showUpdateDialog by mutableStateOf(false)
+        private set
+    var isCheckingUpdates by mutableStateOf(false)
+        private set
+    var isDownloadingUpdate by mutableStateOf(false)
+        private set
+    var updateDownloadProgress by mutableStateOf(0f)
+        private set
+    var downloadedUpdatePath by mutableStateOf<String?>(null)
+        private set
+    var updateDownloadError by mutableStateOf<String?>(null)
+        private set
+
     init {
         bindSessionFlows()
         if (platform.supportsReaderHardware) {
             refreshReaders()
+        }
+        if (platform.supportsAutoUpdateCheck) {
+            checkForUpdates(manual = false)
         }
     }
 
@@ -1590,6 +1609,75 @@ class SleAppState(
 
     fun openUrl(url: String) {
         platform.openExternalUrl(url)
+    }
+
+    fun checkForUpdates(manual: Boolean = false) {
+        if (isCheckingUpdates) return
+        isCheckingUpdates = true
+        scope.launch {
+            try {
+                val info = runCatching { platform.checkForUpdate() }.getOrNull()
+                if (info != null) {
+                    availableUpdate = info
+                    downloadedUpdatePath = null
+                    updateDownloadError = null
+                    showUpdateDialog = true
+                    logger.info("Update available: v${info.latestVersion}")
+                } else if (manual) {
+                    alertDialogTitle = trOr("title.check_updates", "Check for Updates")
+                    alertDialogMessage = trOr(
+                        "msg.no_updates_available",
+                        "You are running the latest version (v%s).",
+                    ).replace("%s", platform.currentAppVersion)
+                }
+            } finally {
+                isCheckingUpdates = false
+            }
+        }
+    }
+
+    fun openUpdateDialog() {
+        if (availableUpdate != null) {
+            updateDownloadError = null
+            showUpdateDialog = true
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (!isDownloadingUpdate) {
+            showUpdateDialog = false
+        }
+    }
+
+    fun downloadAvailableUpdate() {
+        val update = availableUpdate ?: return
+        if (isDownloadingUpdate) return
+        isDownloadingUpdate = true
+        updateDownloadProgress = 0f
+        updateDownloadError = null
+        scope.launch {
+            runCatching {
+                platform.downloadUpdate(update) { progress ->
+                    updateDownloadProgress = progress
+                }
+            }.onSuccess { path ->
+                isDownloadingUpdate = false
+                if (path != null) {
+                    downloadedUpdatePath = path
+                    logger.info("Update downloaded: $path")
+                } else {
+                    showUpdateDialog = false
+                }
+            }.onFailure { err ->
+                isDownloadingUpdate = false
+                updateDownloadError = err.message ?: "Download failed"
+            }
+        }
+    }
+
+    fun openDownloadedUpdateFile() {
+        val path = downloadedUpdatePath ?: return
+        platform.openDownloadedUpdate(path)
     }
 
     fun clearLogs() {

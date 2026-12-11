@@ -378,5 +378,16 @@
     "label.bytes_skipped": "Ignorados (bloqueados / excluídos)",
     "label.bytes_identical": "Já idênticos",
     "btn.stage_in_editor": "Carregar na grelha",
-    "msg.dump_size_mismatch": "O tamanho do ficheiro (%d B) não corresponde ao cartão (%d B)."
+    "msg.dump_size_mismatch": "O tamanho do ficheiro (%d B) não corresponde ao cartão (%d B).",
+    "btn.check_updates": "Procurar atualizações",
+    "title.check_updates": "Verificar Atualizações",
+    "title.update_available": "Atualização Disponível",
+    "msg.update_available_body": "Está disponível uma nova versão do Editsle (atual: v%s → nova: v%s).",
+    "msg.no_updates_available": "Já está a utilizar a versão mais recente (v%s).",
+    "msg.downloading_update": "A transferir atualização...",
+    "msg.update_downloaded": "Atualização transferida",
+    "btn.download_update": "Transferir",
+    "btn.open_folder": "Abrir pasta",
+    "btn.open_release_page": "GitHub",
+    "btn.later": "Mais tarde"
 }

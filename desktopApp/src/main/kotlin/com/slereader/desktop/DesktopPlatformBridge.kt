@@ -3,6 +3,10 @@ package com.slereader.desktop
 import com.slereader.ui.platform.AppSettings
 import com.slereader.ui.platform.OpenedBinFile
 import com.slereader.ui.platform.PlatformBridge
+import com.slereader.ui.state.AppUpdateInfo
+import com.slereader.ui.state.AppVersion
+import com.slereader.ui.state.UpdateHttpClient
+import com.slereader.ui.state.UpdateTargetPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -22,6 +26,7 @@ import java.time.format.DateTimeFormatter
 
 class DesktopPlatformBridge : PlatformBridge {
     override val supportsReaderHardware: Boolean = true
+    override val supportsAutoUpdateCheck: Boolean = true
 
     private val json = Json {
         prettyPrint = true
@@ -232,6 +237,77 @@ class DesktopPlatformBridge : PlatformBridge {
                 }.getOrDefault(false)
                 if (started) break
             }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun detectUpdatePlatform(): UpdateTargetPlatform {
+        val os = System.getProperty("os.name").lowercase()
+        return when {
+            "win" in os -> UpdateTargetPlatform.WINDOWS
+            "mac" in os -> UpdateTargetPlatform.MACOS
+            else -> UpdateTargetPlatform.LINUX
+        }
+    }
+
+    override suspend fun checkForUpdate(): AppUpdateInfo? = withContext(Dispatchers.IO) {
+        UpdateHttpClient.fetchLatestRelease(
+            owner = AppVersion.GITHUB_OWNER,
+            repo = AppVersion.GITHUB_REPO,
+            currentVersion = currentAppVersion,
+            platform = detectUpdatePlatform(),
+        )
+    }
+
+    override suspend fun downloadUpdate(
+        update: AppUpdateInfo,
+        onProgress: (Float) -> Unit,
+    ): String? {
+        val assetUrl = update.assetDownloadUrl
+        val assetName = update.assetName
+        if (assetUrl == null || assetName == null) {
+            openExternalUrl(update.releasePageUrl)
+            return null
+        }
+        val downloadsDir = File(System.getProperty("user.home"), "Downloads").apply { mkdirs() }
+        val targetFile = File(downloadsDir, assetName)
+        return withContext(Dispatchers.IO) {
+            UpdateHttpClient.downloadFile(
+                downloadUrl = assetUrl,
+                targetFile = targetFile,
+                userAgent = "Editsle/$currentAppVersion",
+                onProgress = onProgress,
+            ).absolutePath
+        }
+    }
+
+    override fun openDownloadedUpdate(path: String) {
+        val file = File(path)
+        val dir = file.parentFile ?: file
+        Thread {
+            val openedByAwt = runCatching {
+                if (Desktop.isDesktopSupported()) {
+                    val desktop = Desktop.getDesktop()
+                    if (desktop.isSupported(Desktop.Action.OPEN)) {
+                        desktop.open(dir)
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+            if (openedByAwt) return@Thread
+            val os = System.getProperty("os.name").lowercase()
+            val cmd = when {
+                "win" in os -> listOf("explorer.exe", "/select,${file.absolutePath}")
+                "mac" in os -> listOf("open", "-R", file.absolutePath)
+                else -> listOf("xdg-open", dir.absolutePath)
+            }
+            runCatching { ProcessBuilder(cmd).start() }
         }.apply {
             isDaemon = true
             start()

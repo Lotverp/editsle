@@ -378,5 +378,16 @@
     "label.bytes_skipped": "Atlanan (kilitli / hariç)",
     "label.bytes_identical": "Zaten aynı",
     "btn.stage_in_editor": "Tabloya yükle",
-    "msg.dump_size_mismatch": "Dosya boyutu (%d B) kart boyutuyla (%d B) eşleşmiyor."
+    "msg.dump_size_mismatch": "Dosya boyutu (%d B) kart boyutuyla (%d B) eşleşmiyor.",
+    "btn.check_updates": "Güncellemeleri kontrol et",
+    "title.check_updates": "Güncelleme Kontrolü",
+    "title.update_available": "Güncelleme Mevcut",
+    "msg.update_available_body": "Editsle’ın yeni bir sürümü mevcut (mevcut: v%s → yeni: v%s).",
+    "msg.no_updates_available": "En son sürümü kullanıyorsunuz (v%s).",
+    "msg.downloading_update": "Güncelleme indiriliyor...",
+    "msg.update_downloaded": "Güncelleme indirildi",
+    "btn.download_update": "İndir",
+    "btn.open_folder": "Klasörü aç",
+    "btn.open_release_page": "GitHub",
+    "btn.later": "Sonra"
 }

@@ -378,5 +378,16 @@
     "label.bytes_skipped": "Übersprungen (gesperrt / ausgeschlossen)",
     "label.bytes_identical": "Bereits identisch",
     "btn.stage_in_editor": "In Raster laden",
-    "msg.dump_size_mismatch": "Dateigröße (%d B) stimmt nicht mit Kartengröße (%d B) überein."
+    "msg.dump_size_mismatch": "Dateigröße (%d B) stimmt nicht mit Kartengröße (%d B) überein.",
+    "btn.check_updates": "Nach Updates suchen",
+    "title.check_updates": "Update-Prüfung",
+    "title.update_available": "Update verfügbar",
+    "msg.update_available_body": "Eine neue Version von Editsle ist verfügbar (aktuell: v%s → neu: v%s).",
+    "msg.no_updates_available": "Sie verwenden bereits die neueste Version (v%s).",
+    "msg.downloading_update": "Update wird heruntergeladen...",
+    "msg.update_downloaded": "Update heruntergeladen",
+    "btn.download_update": "Herunterladen",
+    "btn.open_folder": "Ordner öffnen",
+    "btn.open_release_page": "GitHub",
+    "btn.later": "Später"
 }

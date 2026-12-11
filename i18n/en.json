@@ -378,5 +378,16 @@
     "label.bytes_skipped": "Skipped (locked / excluded)",
     "label.bytes_identical": "Already identical",
     "btn.stage_in_editor": "Stage in Grid",
-    "msg.dump_size_mismatch": "File size (%d B) does not match target card size (%d B)."
+    "msg.dump_size_mismatch": "File size (%d B) does not match target card size (%d B).",
+    "btn.check_updates": "Check for updates",
+    "title.check_updates": "Check for Updates",
+    "title.update_available": "Update Available",
+    "msg.update_available_body": "A new version of Editsle is available (current: v%s → latest: v%s).",
+    "msg.no_updates_available": "You are running the latest version (v%s).",
+    "msg.downloading_update": "Downloading update...",
+    "msg.update_downloaded": "Update downloaded",
+    "btn.download_update": "Download",
+    "btn.open_folder": "Open Folder",
+    "btn.open_release_page": "GitHub",
+    "btn.later": "Later"
 }

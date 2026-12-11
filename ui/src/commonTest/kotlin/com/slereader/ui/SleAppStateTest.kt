@@ -33,10 +33,21 @@ class SleAppStateTest {
         var savedSettings = AppSettings(theme = AppThemeMode.DARK, language = "en")
         var savedVaultPayload: String? = null
         var nextOpenedFile: OpenedBinFile? = null
+        var mockUpdateInfo: com.slereader.ui.state.AppUpdateInfo? = null
+        var mockDownloadResultPath: String? = "/tmp/editsle_1.2.0_amd64.deb"
+        override val supportsAutoUpdateCheck: Boolean = false
         val savedFiles = mutableListOf<Triple<String, String, ByteArray>>()
         override val supportsReaderHardware: Boolean = true
         override suspend fun pickBinToOpen(): OpenedBinFile? = nextOpenedFile
         override suspend fun pickTagFileToOpen(extensions: List<String>): OpenedBinFile? = nextOpenedFile
+        override suspend fun checkForUpdate(): com.slereader.ui.state.AppUpdateInfo? = mockUpdateInfo
+        override suspend fun downloadUpdate(
+            update: com.slereader.ui.state.AppUpdateInfo,
+            onProgress: (Float) -> Unit,
+        ): String? {
+            onProgress(1f)
+            return mockDownloadResultPath
+        }
         override suspend fun pickBinToSave(defaultFileName: String, bytes: ByteArray): String? = null
         override suspend fun pickFileToSave(
             defaultFileName: String,
@@ -677,5 +688,68 @@ class SleAppStateTest {
         assertEquals(setOf(0x30), state.dirtyIndices)
         assertEquals(0x7E.toByte(), state.editableMemory!![0x30])
         assertEquals(originalByte30, mock4442.mainMemory[0x30])
+    }
+
+    @Test
+    fun update_checker_compares_versions_selects_platform_assets_and_downloads() {
+        assertTrue(com.slereader.ui.state.VersionComparator.isNewer("v1.2.0", "1.1.0"))
+        assertTrue(com.slereader.ui.state.VersionComparator.isNewer("1.10.0", "1.2.0"))
+        assertFalse(com.slereader.ui.state.VersionComparator.isNewer("v1.1.0", "1.1.0"))
+        assertFalse(com.slereader.ui.state.VersionComparator.isNewer("1.0.9", "1.1.0"))
+
+        val release = com.slereader.ui.state.GithubReleaseResponse(
+            tagName = "v1.2.0",
+            name = "Editsle 1.2.0",
+            htmlUrl = "https://github.com/Lotverp/editsle/releases/tag/v1.2.0",
+            body = "New features",
+            assets = listOf(
+                com.slereader.ui.state.GithubReleaseAsset("editsle_1.2.0_amd64.deb", "https://example.com/deb", 42_000_000),
+                com.slereader.ui.state.GithubReleaseAsset("editsle-1.2.0.exe", "https://example.com/exe", 50_000_000),
+                com.slereader.ui.state.GithubReleaseAsset("editsle-1.2.0.dmg", "https://example.com/dmg", 48_000_000),
+                com.slereader.ui.state.GithubReleaseAsset("androidApp-release.apk", "https://example.com/apk", 1_600_000),
+            ),
+        )
+        assertEquals(
+            "editsle_1.2.0_amd64.deb",
+            com.slereader.ui.state.UpdateAssetSelector.parseReleaseIfNewer(
+                release, "1.1.0", com.slereader.ui.state.UpdateTargetPlatform.LINUX,
+            )?.assetName,
+        )
+        assertEquals(
+            "androidApp-release.apk",
+            com.slereader.ui.state.UpdateAssetSelector.parseReleaseIfNewer(
+                release, "1.1.0", com.slereader.ui.state.UpdateTargetPlatform.ANDROID,
+            )?.assetName,
+        )
+        assertEquals(
+            "editsle-1.2.0.exe",
+            com.slereader.ui.state.UpdateAssetSelector.parseReleaseIfNewer(
+                release, "1.1.0", com.slereader.ui.state.UpdateTargetPlatform.WINDOWS,
+            )?.assetName,
+        )
+
+        val dispatcher = UnconfinedTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val bridge = FakePlatformBridge()
+        val state = SleAppState(MockCardReader(MockSle4442CardState()), testCatalog, bridge, scope)
+
+        // Manual check when up to date
+        state.checkForUpdates(manual = true)
+        assertNull(state.availableUpdate)
+        assertNotNull(state.alertDialogMessage)
+        state.dismissAlert()
+
+        // Update found -> opens dialog and downloads asset
+        bridge.mockUpdateInfo = com.slereader.ui.state.UpdateAssetSelector.parseReleaseIfNewer(
+            release, "1.1.0", com.slereader.ui.state.UpdateTargetPlatform.LINUX,
+        )
+        state.checkForUpdates(manual = true)
+        assertNotNull(state.availableUpdate)
+        assertTrue(state.showUpdateDialog)
+
+        state.downloadAvailableUpdate()
+        assertFalse(state.isDownloadingUpdate)
+        assertEquals(1f, state.updateDownloadProgress)
+        assertEquals("/tmp/editsle_1.2.0_amd64.deb", state.downloadedUpdatePath)
     }
 }

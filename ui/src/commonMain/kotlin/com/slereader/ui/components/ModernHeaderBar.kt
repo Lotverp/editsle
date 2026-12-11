@@ -157,6 +157,18 @@ internal fun ModernHeaderBar(
                             },
                         )
                     }
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                "${state.trOr("btn.check_updates", "Check for updates")} (v${state.platform.currentAppVersion})",
+                            )
+                        },
+                        onClick = {
+                            settingsExpanded = false
+                            state.checkForUpdates(manual = true)
+                        },
+                    )
                 }
             }
 
@@ -248,6 +260,12 @@ internal fun ModernHeaderBar(
             }
 
             if (!isCompact) {
+                state.availableUpdate?.let { upd ->
+                    UpdateBadgePill(
+                        version = upd.latestVersion,
+                        onClick = state::openUpdateDialog,
+                    )
+                }
                 BuyMeACoffeeButton(state = state)
             }
 
@@ -280,9 +298,40 @@ internal fun ModernHeaderBar(
                     chipExpanded = chipExpanded,
                     onChipExpandedChange = { chipExpanded = it },
                 )
+                state.availableUpdate?.let { upd ->
+                    UpdateBadgePill(
+                        version = upd.latestVersion,
+                        onClick = state::openUpdateDialog,
+                    )
+                }
                 BuyMeACoffeeButton(state = state)
             }
         }
+    }
+}
+
+@Composable
+private fun UpdateBadgePill(
+    version: String,
+    onClick: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(cs.primary)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "↑ v$version",
+            color = cs.onPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }
 

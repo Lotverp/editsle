@@ -14,6 +14,10 @@ import androidx.core.net.toUri
 import com.slereader.ui.platform.AppSettings
 import com.slereader.ui.platform.OpenedBinFile
 import com.slereader.ui.platform.PlatformBridge
+import com.slereader.ui.state.AppUpdateInfo
+import com.slereader.ui.state.AppVersion
+import com.slereader.ui.state.UpdateHttpClient
+import com.slereader.ui.state.UpdateTargetPlatform
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,6 +32,12 @@ class AndroidPlatformBridge(
     private val activity: ComponentActivity,
 ) : PlatformBridge {
     override val supportsReaderHardware: Boolean = true
+    override val supportsAutoUpdateCheck: Boolean = true
+    override val currentAppVersion: String by lazy {
+        runCatching {
+            activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: AppVersion.CURRENT
+    }
 
     private val prefs = activity.getSharedPreferences("sle_suite_settings", Context.MODE_PRIVATE)
     private val json = Json {
@@ -156,6 +166,23 @@ class AndroidPlatformBridge(
             val intent = Intent(Intent.ACTION_VIEW, url.toUri())
             activity.startActivity(intent)
         }
+    }
+
+    override suspend fun checkForUpdate(): AppUpdateInfo? = withContext(Dispatchers.IO) {
+        UpdateHttpClient.fetchLatestRelease(
+            owner = AppVersion.GITHUB_OWNER,
+            repo = AppVersion.GITHUB_REPO,
+            currentVersion = currentAppVersion,
+            platform = UpdateTargetPlatform.ANDROID,
+        )
+    }
+
+    override suspend fun downloadUpdate(
+        update: AppUpdateInfo,
+        onProgress: (Float) -> Unit,
+    ): String? {
+        openExternalUrl(update.preferredDownloadUrl)
+        return null
     }
 
     private fun queryDisplayName(uri: Uri): String? = runCatching {

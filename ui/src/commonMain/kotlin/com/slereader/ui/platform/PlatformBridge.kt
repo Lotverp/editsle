@@ -1,5 +1,7 @@
 package com.slereader.ui.platform
 
+import com.slereader.ui.state.AppUpdateInfo
+import com.slereader.ui.state.AppVersion
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -58,6 +60,15 @@ interface PlatformBridge {
 
     fun loadPinVault(): String? = null
     fun savePinVault(payload: String) {}
+
+    val currentAppVersion: String get() = AppVersion.CURRENT
+    val supportsAutoUpdateCheck: Boolean get() = false
+    suspend fun checkForUpdate(): AppUpdateInfo? = null
+    suspend fun downloadUpdate(update: AppUpdateInfo, onProgress: (Float) -> Unit = {}): String? {
+        openExternalUrl(update.preferredDownloadUrl)
+        return null
+    }
+    fun openDownloadedUpdate(path: String) {}
 
     val logFilePath: String? get() = null
     fun appendLogLine(line: String) {}

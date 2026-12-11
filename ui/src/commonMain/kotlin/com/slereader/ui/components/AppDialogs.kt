@@ -17,6 +17,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -525,6 +526,116 @@ internal fun SleAppDialogs(state: SleAppState) {
                 SleButton(
                     text = state.tr("dialog.cancel"),
                     onClick = state::dismissAddPinDialog,
+                )
+            },
+        )
+    }
+
+    if (state.showUpdateDialog && state.availableUpdate != null) {
+        val upd = state.availableUpdate!!
+        val downloadedPath = state.downloadedUpdatePath
+        AlertDialog(
+            onDismissRequest = state::dismissUpdateDialog,
+            title = {
+                Text(
+                    text = "${state.trOr("title.update_available", "Update Available")} — v${upd.latestVersion}",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.5.sp,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = state.trOr(
+                            "msg.update_available_body",
+                            "A new version of Editsle is available (current: v%s → latest: v%s).",
+                        ).replaceFirst("%s", upd.currentVersion).replaceFirst("%s", upd.latestVersion),
+                        fontSize = 13.5.sp,
+                    )
+                    if (upd.assetName != null) {
+                        val sizeMb = if (upd.assetSizeBytes > 0L) {
+                            val tenths = (upd.assetSizeBytes * 10 / (1024 * 1024))
+                            " (${tenths / 10}.${tenths % 10} MB)"
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = "${upd.assetName}$sizeMb",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    if (upd.releaseNotes.isNotBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 140.dp)
+                                .background(colors.inputBg, RoundedCornerShape(6.dp))
+                                .border(1.dp, colors.paneBorder, RoundedCornerShape(6.dp))
+                                .padding(8.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            Text(
+                                text = upd.releaseNotes,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                    if (state.isDownloadingUpdate) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "${state.trOr("msg.downloading_update", "Downloading update...")} ${(state.updateDownloadProgress * 100).toInt()}%",
+                                fontSize = 12.5.sp,
+                            )
+                            LinearProgressIndicator(
+                                progress = { state.updateDownloadProgress },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    if (downloadedPath != null) {
+                        Text(
+                            text = "${state.trOr("msg.update_downloaded", "Update downloaded")}: $downloadedPath",
+                            color = colors.pscOkGreen,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    state.updateDownloadError?.let { err ->
+                        Text(
+                            text = err,
+                            color = colors.protectedRed,
+                            fontSize = 12.5.sp,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (downloadedPath != null) {
+                        SleButton(
+                            text = state.trOr("btn.open_folder", "Open Folder"),
+                            onClick = state::openDownloadedUpdateFile,
+                        )
+                    } else {
+                        SleButton(
+                            text = state.trOr("btn.download_update", "Download"),
+                            enabled = !state.isDownloadingUpdate,
+                            onClick = state::downloadAvailableUpdate,
+                        )
+                    }
+                    SleButton(
+                        text = state.trOr("btn.open_release_page", "GitHub"),
+                        onClick = { state.openUrl(upd.releasePageUrl) },
+                    )
+                }
+            },
+            dismissButton = {
+                SleButton(
+                    text = state.trOr("btn.later", "Later"),
+                    enabled = !state.isDownloadingUpdate,
+                    onClick = state::dismissUpdateDialog,
                 )
             },
         )
