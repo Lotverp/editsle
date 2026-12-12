@@ -1,0 +1,1 @@
+- Removed foojay toolchain resolver plugin for F-Droid build compatibility
