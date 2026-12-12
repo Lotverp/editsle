@@ -3,7 +3,7 @@ editsle is a utility for reading, inspecting, editing, diffing, and cloning sync
 Features:
 - Direct USB Host CCID bulk transfers over OTG (tested with ACS ACR38U/ACR39U readers)
 - Hex and ASCII memory editor with OTP protection bit highlighting, multi-select, search, and bulk replace
-- Byte-level diff viewer to compare dumps (`.bin`, `.hex`, `.json`, `.txt`) or loaded card memory
+- Byte-level diff viewer to compare dumps (.bin, .hex, .json, .txt) or loaded card memory
 - Write from file with writable-only or data-only scopes and pre-write backup export
 - Protection memory viewer and OTP byte locking with confirmation
 - Security memory inspection, ATR/ISO 7816-10 decoding, and read-only PIN inspection (0 attempts consumed)
