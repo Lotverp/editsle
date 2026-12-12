@@ -42,7 +42,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg)
             packageName = "editsle"
-            packageVersion = "1.1.0"
+            packageVersion = "1.1.1"
             modules("java.smartcardio")
             linux {
                 iconFile.set(project.file("src/main/resources/assets/logo.png"))

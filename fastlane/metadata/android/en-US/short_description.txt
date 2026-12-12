@@ -1,0 +1,1 @@
+Read, edit, diff, and clone SLE4442/SLE5542 and SLE4428 cards via USB OTG

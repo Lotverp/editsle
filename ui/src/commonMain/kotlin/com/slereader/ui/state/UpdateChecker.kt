@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 object AppVersion {
-    const val CURRENT = "1.1.0"
+    const val CURRENT = "1.1.1"
     const val GITHUB_OWNER = "Lotverp"
     const val GITHUB_REPO = "editsle"
 }

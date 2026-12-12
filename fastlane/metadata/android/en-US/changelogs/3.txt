@@ -1,0 +1,3 @@
+- Switched license to GNU GPL-3.0
+- Added fdroid build flavor without network permissions or update checker
+- Renamed local preferences and config directories from sle_suite to editsle
