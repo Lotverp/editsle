@@ -40,9 +40,9 @@ class DesktopPlatformBridge : PlatformBridge {
         val os = System.getProperty("os.name").lowercase()
         val dir = if ("win" in os) {
             val appData = System.getenv("APPDATA") ?: System.getProperty("user.home")
-            File(appData, "sle_suite")
+            File(appData, "editsle")
         } else {
-            File(System.getProperty("user.home"), ".config/sle_suite")
+            File(System.getProperty("user.home"), ".config/editsle")
         }
         dir.mkdirs()
         dir

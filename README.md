@@ -57,7 +57,7 @@ Cross-platform Kotlin Multiplatform / Compose Multiplatform manager for reading,
 - **Split PSC Inputs**: Individual `Byte 1 / Byte 2 / Byte 3` inputs (2 bytes for SLE4428) and real-time remaining-attempts indicator (`—/3` before card read, `3/3` after).
 - **Authenticated State**: Displays a green **✓ Authenticated** badge once unlocked so you don't need to re-enter the PIN for subsequent writes, while keeping **Change PSC** and **Save to vault** available.
 - **Obtain PIN (Read-Only)**: Reads security memory without transmitting `VERIFY` (consumes **0 attempts**).
-- **Live & Persistent Logging**: Real-time log panel + file log (`~/.config/sle_suite/logs/editsle.log` on Linux).
+- **Live & Persistent Logging**: Real-time log panel + file log (`~/.config/editsle/logs/editsle.log` on Linux).
 
 ### 8. Multi-Format Import / Export & Customization
 - **Import & Export**: Supports `.bin` (raw binary), `.hex` (Intel HEX), `.json` (structured metadata + memory + protection), and `.txt` (human-readable report + hex dump).
@@ -72,7 +72,6 @@ Cross-platform Kotlin Multiplatform / Compose Multiplatform manager for reading,
 - **No Hardware Bypass of OTP Bytes**: Bytes whose hardware protection bit is already `0` cannot be overwritten when cloning or writing from a file.
 - **No SLE5528 Support Yet**: Disabled until physical reader framing is verified.
 - **Unverified SLE4428 Hardware Paths**: Three SLE4428 ACS pseudo-APDUs (`FF B1 00 00 03`, `FF B2 <page> 00 20`, `FF D0 03 FE 02`) are marked `TODO` pending physical ACR39U verification.
-- **No Commercial Use**: Strictly non-commercial under the [Limited Non-Commercial License](LICENSE).
 
 ---
 
@@ -118,7 +117,7 @@ On Windows, use `.\gradlew.bat :desktopApp:run`.
 ### Android
 
 ```bash
-./gradlew :androidApp:installDebug
+./gradlew :androidApp:installStandardDebug
 ```
 
 Connect a CCID reader via USB OTG and grant the Android USB permission prompt.
@@ -152,7 +151,8 @@ Runs unit and integration tests across `:core`, `:reader-desktop`, `:ui`, `:desk
 | Linux `.deb` | `./gradlew :desktopApp:packageReleaseDeb` | `desktopApp/build/compose/binaries/main-release/deb/` |
 | Windows `.exe` / `.msi` | `.\gradlew.bat :desktopApp:packageReleaseExe :desktopApp:packageReleaseMsi` | `desktopApp/build/compose/binaries/main-release/{exe,msi}/` |
 | macOS `.dmg` | `./gradlew :desktopApp:packageReleaseDmg` | `desktopApp/build/compose/binaries/main-release/dmg/` |
-| Android `.apk` | `./gradlew :androidApp:assembleRelease` | `androidApp/build/outputs/apk/release/` |
+| Android `.apk` | `./gradlew :androidApp:assembleStandardRelease` | `androidApp/build/outputs/apk/standard/release/` |
+| Android F-Droid `.apk` | `./gradlew :androidApp:assembleFdroidRelease` | `androidApp/build/outputs/apk/fdroid/release/` |
 
 To sign release Android APKs with your own keystore, set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in the environment.
 
@@ -160,4 +160,4 @@ To sign release Android APKs with your own keystore, set `ANDROID_KEYSTORE_PATH`
 
 ## License
 
-Limited Non-Commercial License — strictly for non-commercial use. See [LICENSE](LICENSE) for full terms and copyright notices.
+Licensed under the [GNU General Public License v3.0](LICENSE).

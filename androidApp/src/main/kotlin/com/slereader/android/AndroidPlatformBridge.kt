@@ -32,14 +32,14 @@ class AndroidPlatformBridge(
     private val activity: ComponentActivity,
 ) : PlatformBridge {
     override val supportsReaderHardware: Boolean = true
-    override val supportsAutoUpdateCheck: Boolean = true
+    override val supportsAutoUpdateCheck: Boolean = FlavorConfig.ENABLE_UPDATE_CHECKER
     override val currentAppVersion: String by lazy {
         runCatching {
             activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: AppVersion.CURRENT
     }
 
-    private val prefs = activity.getSharedPreferences("sle_suite_settings", Context.MODE_PRIVATE)
+    private val prefs = activity.getSharedPreferences("editsle_settings", Context.MODE_PRIVATE)
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
@@ -169,6 +169,7 @@ class AndroidPlatformBridge(
     }
 
     override suspend fun checkForUpdate(): AppUpdateInfo? = withContext(Dispatchers.IO) {
+        if (!FlavorConfig.ENABLE_UPDATE_CHECKER) return@withContext null
         UpdateHttpClient.fetchLatestRelease(
             owner = AppVersion.GITHUB_OWNER,
             repo = AppVersion.GITHUB_REPO,
@@ -181,6 +182,7 @@ class AndroidPlatformBridge(
         update: AppUpdateInfo,
         onProgress: (Float) -> Unit,
     ): String? {
+        if (!FlavorConfig.ENABLE_UPDATE_CHECKER) return null
         openExternalUrl(update.preferredDownloadUrl)
         return null
     }
