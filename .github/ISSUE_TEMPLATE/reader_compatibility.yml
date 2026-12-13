@@ -1,0 +1,58 @@
+name: Tested Reader Report
+description: Report a smart card reader you tested with Editsle (working or failing) to help expand compatibility.
+title: "[Reader] "
+labels: ["hardware", "compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing Editsle on your hardware! Compatibility reports help other users know which PC/SC and USB OTG CCID readers work reliably.
+  - type: input
+    id: reader
+    attributes:
+      label: Reader Model & USB VID:PID (if known)
+      placeholder: "e.g., ACS ACR38U, ACS ACR39U, Identiv uTrust 2700 R, Generic CCID..."
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux (PC/SC)
+        - Windows (PC/SC)
+        - macOS (PC/SC)
+        - Android (USB Host OTG)
+    validations:
+      required: true
+  - type: dropdown
+    id: card
+    attributes:
+      label: Card Chip Tested
+      options:
+        - SLE4442 / SLE5542
+        - SLE4428
+        - Other / Unknown
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Works completely (Read + Auth + Write)
+        - Read works, Auth/Write fails
+        - Reader not detected / Fails to connect
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Editsle Version
+      placeholder: "e.g., 1.1.2"
+  - type: textarea
+    id: logs
+    attributes:
+      label: ATR & Session Log (remove sensitive card data or PINs)
+      placeholder: "Paste relevant lines from the Log panel (e.g., ATR and APDU responses)..."
+      render: text

@@ -1,0 +1,17 @@
+name: Feature or Translation Request
+description: Suggest an improvement, new card support, or a UI translation.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Idea or Improvement
+      description: Describe what you would like to see and how it helps your workflow.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Technical Context (optional)
+      description: Links to datasheets, reader APDU specs, or target language details.

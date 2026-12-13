@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Download Latest Release
+    url: https://github.com/Lotverp/editsle/releases/latest
+    about: Grab pre-built installers for Linux (.deb), Windows (.exe/.msi), macOS (.dmg), and Android (.apk).
+  - name: Protocol & Hardware Notes
+    url: https://github.com/Lotverp/editsle/blob/main/docs/PROTOCOL.md
+    about: Check supported APDU framing and card protocol details before opening an issue.

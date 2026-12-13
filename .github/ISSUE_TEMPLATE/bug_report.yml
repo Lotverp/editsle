@@ -1,0 +1,42 @@
+name: Bug Report
+description: Report a crash, UI issue, or smart card communication problem.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Editsle Version
+      placeholder: "e.g., 1.1.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux (.deb / source)
+        - Windows (.exe / .msi / source)
+        - macOS (.dmg / source)
+        - Android (Standard APK)
+        - Android (F-Droid build)
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Reader & Card Type (if applicable)
+      placeholder: "e.g., ACS ACR39U + SLE4442"
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and how to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs (remove sensitive card dumps or PINs)
+      description: On Linux, persistent logs are stored at `~/.config/editsle/logs/editsle.log`.
+      render: text

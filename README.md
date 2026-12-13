@@ -1,10 +1,54 @@
+<div align="center">
+
+<img src="desktopApp/src/main/resources/assets/logo.png" alt="Editsle Logo" width="84" />
+
 # Editsle
 
-Cross-platform Kotlin Multiplatform / Compose Multiplatform manager for reading, inspecting, editing, diffing, and cloning Infineon synchronous smart cards (**SLE4442 / SLE5542** and **SLE4428**) on Desktop (Linux, Windows, macOS) and Android (USB Host OTG).
+**Free, open-source, cross-platform smart card manager for reading, inspecting, editing, diffing, and cloning synchronous contact cards (`SLE4442 / SLE5542` and `SLE4428`) on Desktop and Android USB OTG.**
+
+[![Latest Release](https://img.shields.io/github/v/release/Lotverp/editsle?style=flat-square&color=2563EB)](https://github.com/Lotverp/editsle/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Lotverp/editsle/total?style=flat-square&color=16A34A)](https://github.com/Lotverp/editsle/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/Lotverp/editsle/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Lotverp/editsle/actions/workflows/ci.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=flat-square)](LICENSE)
+[![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-475569?style=flat-square)](#download)
+
+[Download](#download) • [Why Editsle?](#why-editsle) • [Supported Hardware](#supported-cards--readers) • [Features](#features) • [Safety](#safety-guarantees) • [Contributing](#contributing)
+
+</div>
 
 ![Editsle Preview](docs/preview.png)
 
-## Supported Cards & Transports
+---
+
+## Download
+
+Pre-built installers and APKs are published automatically on [GitHub Releases](https://github.com/Lotverp/editsle/releases/latest):
+
+| Platform | Package | Transport | Notes |
+|---|---|---|---|
+| **Linux** | `.deb` | PC/SC (`pcscd` + `libccid` / `libacsccid`) | Built with `java.smartcardio` bundled |
+| **Windows** | `.exe` / `.msi` | PC/SC (WinSCard) | Per-user installer with Start Menu shortcut |
+| **macOS** | `.dmg` | PC/SC (CryptoTokenKit / PC/SC) | Native desktop bundle |
+| **Android** | `.apk` (`standard` / `fdroid`) | Direct USB Host OTG CCID | Android 8.0+ (API 26+); `fdroid` flavor has no `INTERNET` permission |
+
+> If you find Editsle useful, consider leaving a **Star** on GitHub so more smart card tinkerers, Linux users, and Android OTG users can discover it!
+
+---
+
+## Why Editsle?
+
+Most utilities for synchronous 2-wire / 3-wire smart cards (`SLE4442`, `SLE5542`, `SLE4428`) are closed-source, Windows-only, or CLI-only scripts. Editsle provides:
+
+- **One modern UI everywhere**: Shared Kotlin Multiplatform & Compose Multiplatform interface for Desktop and Android USB OTG (adaptive mobile navigation).
+- **Hardware safety first**: Never sends `VERIFY` when the error counter (`EC == 0`), requires a two-step warning on the final attempt (`EC == 1`), verifies cleartext PSC + `EC` rather than trusting `SW1=90`, and offers read-only **Obtain PIN** inspection (`0` attempts consumed).
+- **Fast visual workflows**: Color-coded 16-column HEX + ASCII grid, search & bulk replace, byte-level **Diff** viewer, **Write from File** cloning with pre-write backup, and a local **Saved Passwords** database.
+- **100% Free & Open Source (GPL-3.0)**: No telemetry, no ads, and an offline `fdroid` Android build without network permissions.
+
+---
+
+## Supported Cards & Readers
+
+### Smart Card Chips
 
 | Card | Main Memory | Protection Memory | PSC (PIN) | Status |
 |---|---|---|---|---|
@@ -12,8 +56,14 @@ Cross-platform Kotlin Multiplatform / Compose Multiplatform manager for reading,
 | **SLE4428** | 1024 B (`0x000..0x3FF`) | 1024 bits (1 bit/byte) | 2 bytes, 8-attempt error counter (`0x03FD..0x03FF`) | Read, auth, write, write from file, OTP protect, change PIN (security area guarded) |
 | **SLE5528** | 1024 B | — | 2 bytes | Disabled pending physical reader framing verification |
 
-- **Desktop**: PC/SC via `javax.smartcardio` (tested with ACS ACR39U; prefers ACS/ACR readers automatically and displays clean model names).
-- **Android**: Direct USB Host CCID bulk transfers over OTG (`AndroidUsbCcidReader`) with adaptive mobile bottom navigation (`Memory` | `Passwords` | `Log`).
+### Readers & Transports
+
+| Transport | Tested / Targeted Hardware | Behavior |
+|---|---|---|
+| **Desktop (`PC/SC` via `javax.smartcardio`)** | **ACS ACR39U**, **ACS ACR38U**, standard PC/SC CCID readers | Prioritizes ACS/ACR readers automatically, shows clean model names, and recovers on card swaps (`SCARD_W_REMOVED_CARD`). |
+| **Android (`USB Host OTG` CCID)** | USB Smart Card CCID class (`0x0B`) & ACS (`VID 0x072F` / `1839`) | Direct bulk CCID transfers (`AndroidUsbCcidReader`) without root or external driver apps. |
+
+Tested Editsle with another reader? Please submit a 30-second [Tested Reader Report](https://github.com/Lotverp/editsle/issues/new?template=reader_compatibility.yml) so it can be documented here.
 
 ---
 
@@ -61,66 +111,7 @@ Cross-platform Kotlin Multiplatform / Compose Multiplatform manager for reading,
 
 ### 8. Multi-Format Import / Export & Customization
 - **Import & Export**: Supports `.bin` (raw binary), `.hex` (Intel HEX), `.json` (structured metadata + memory + protection), and `.txt` (human-readable report + hex dump).
-- **Themes & Languages**: Instant **Light / Dark** toggle (Sun/Moon icon), 7 languages (`en`, `es`, `fr`, `ge`, `it`, `pt`, `tr`), and UI scaling (`100%`, `115%`, `130%`).
-
----
-
-## Limitations
-
-- **No PIN Cracking or Brute-Forcing**: Does not bypass, reset, or brute-force locked cards. Once `EC == 0` in hardware, the card is permanently locked.
-- **No Contactless / NFC / T=0 / T=1 Microprocessor Cards**: Supports only synchronous contact smart cards (SLE4442/5542 and SLE4428) over PC/SC or USB CCID — not MIFARE, DESFire, EMV, or T=1 processor cards.
-- **No Hardware Bypass of OTP Bytes**: Bytes whose hardware protection bit is already `0` cannot be overwritten when cloning or writing from a file.
-- **No SLE5528 Support Yet**: Disabled until physical reader framing is verified.
-- **Unverified SLE4428 Hardware Paths**: Three SLE4428 ACS pseudo-APDUs (`FF B1 00 00 03`, `FF B2 <page> 00 20`, `FF D0 03 FE 02`) are marked `TODO` pending physical ACR39U verification.
-
----
-
-## Repository Layout
-
-- `:core` — Card drivers (`Sle4442Card`, `Sle4428Card`), ACS pseudo-APDU codec, ATR detector, ISO/IEC 7816-10 decoder, dump & diff codecs (`.bin`, `.hex`, `.json`, `.txt`), session manager, i18n catalog, and mock test driver.
-- `:reader-desktop` — JVM PC/SC adapter (`javax.smartcardio`).
-- `:ui` — Shared Compose Multiplatform UI, memory editor engine (search, multi-cell selection, bulk replace/pad, dump-apply planning), saved passwords database, themes, and dialogs.
-- `:desktopApp` — Compose Desktop entrypoint and native packaging (`.deb`, `.exe`, `.msi`, `.dmg`).
-- `:androidApp` — Android USB Host OTG app and Storage Access Framework (SAF) file I/O.
-- `i18n/` — Localization catalogs (`en`, `es`, `fr`, `ge`, `it`, `pt`, `tr`).
-- `docs/` — Protocol documentation ([PROTOCOL.md](docs/PROTOCOL.md)) and UI preview ([preview.png](docs/preview.png)).
-
----
-
-## Prerequisites
-
-- **JDK 21** (with `jlink`/`jpackage` if building native desktop installers).
-- **Linux**: `pcscd`, `libpcsclite1`, and a CCID driver (`libccid` or `libacsccid`) with `pcscd` running:
-  ```bash
-  sudo systemctl enable --now pcscd
-  ```
-  Building `.deb` packages also requires `fakeroot` and `binutils`.
-- **Android**: Android SDK (`compileSdk 37`, `minSdk 26`) via `ANDROID_HOME` or `local.properties` (`sdk.dir=...`).
-
----
-
-## Quick Start
-
-```bash
-git clone https://github.com/Lotverp/editsle.git
-cd editsle
-```
-
-### Desktop
-
-```bash
-./gradlew :desktopApp:run
-```
-
-On Windows, use `.\gradlew.bat :desktopApp:run`.
-
-### Android
-
-```bash
-./gradlew :androidApp:installStandardDebug
-```
-
-Connect a CCID reader via USB OTG and grant the Android USB permission prompt.
+- **Themes & Languages**: Instant **Light / Dark** toggle (Sun/Moon icon), 7 languages (`en`, `es`, `fr`, `ge`, `it`, `pt`, `tr`), and UI scaling (`100%`, `115%`, `130%` or `Ctrl+Wheel` / `Ctrl+0`).
 
 ---
 
@@ -134,7 +125,65 @@ Connect a CCID reader via USB OTG and grant the Android USB permission prompt.
 
 ---
 
-## Testing
+## Limitations
+
+- **No PIN Cracking or Brute-Forcing**: Does not bypass, reset, or brute-force locked cards. Once `EC == 0` in hardware, the card is permanently locked.
+- **No Contactless / NFC / T=0 / T=1 Microprocessor Cards**: Supports only synchronous contact smart cards (`SLE4442/5542` and `SLE4428`) over PC/SC or USB CCID — not MIFARE, DESFire, EMV, or T=1 processor cards.
+- **No Hardware Bypass of OTP Bytes**: Bytes whose hardware protection bit is already `0` cannot be overwritten when cloning or writing from a file.
+- **No SLE5528 Support Yet**: Disabled until physical reader framing is verified.
+- **Unverified SLE4428 Hardware Paths**: Three SLE4428 ACS pseudo-APDUs (`FF B1 00 00 03`, `FF B2 <page> 00 20`, `FF D0 03 FE 02`) are marked `TODO` pending physical ACR39U verification.
+
+---
+
+## Repository Layout
+
+- `:core` — Card drivers (`Sle4442Card`, `Sle4428Card`), ACS pseudo-APDU codec, ATR detector, ISO/IEC 7816-10 decoder, dump & diff codecs (`.bin`, `.hex`, `.json`, `.txt`), session manager, i18n catalog, and mock test driver.
+- `:reader-desktop` — JVM PC/SC adapter (`javax.smartcardio`).
+- `:ui` — Shared Compose Multiplatform UI, memory editor engine (search, multi-cell selection, bulk replace/pad, dump-apply planning), saved passwords database, themes, and dialogs.
+- `:desktopApp` — Compose Desktop entrypoint and native packaging (`.deb`, `.exe`, `.msi`, `.dmg`).
+- `:androidApp` — Android USB Host OTG app (`standard` & `fdroid` flavors) and Storage Access Framework (SAF) file I/O.
+- `i18n/` — Localization catalogs (`en`, `es`, `fr`, `ge`, `it`, `pt`, `tr`).
+- `docs/` — Protocol documentation ([PROTOCOL.md](docs/PROTOCOL.md)), UI preview ([preview.png](docs/preview.png)), and social banner ([social-preview.png](docs/social-preview.png)).
+- `fastlane/` — F-Droid / Fastlane Android store metadata.
+
+---
+
+## Build from Source
+
+### Prerequisites
+
+- **JDK 21** (with `jlink`/`jpackage` if building native desktop installers).
+- **Linux**: `pcscd`, `libpcsclite1`, and a CCID driver (`libccid` or `libacsccid`) with `pcscd` running:
+  ```bash
+  sudo systemctl enable --now pcscd
+  ```
+  Building `.deb` packages also requires `fakeroot` and `binutils`.
+- **Android**: Android SDK (`compileSdk 37`, `minSdk 26`) via `ANDROID_HOME` or `local.properties` (`sdk.dir=...`).
+
+### Quick Start
+
+```bash
+git clone https://github.com/Lotverp/editsle.git
+cd editsle
+```
+
+#### Desktop
+
+```bash
+./gradlew :desktopApp:run
+```
+
+On Windows, use `.\gradlew.bat :desktopApp:run`.
+
+#### Android
+
+```bash
+./gradlew :androidApp:installStandardDebug
+```
+
+Connect a CCID reader via USB OTG and grant the Android USB permission prompt.
+
+### Testing
 
 ```bash
 ./gradlew check
@@ -142,9 +191,7 @@ Connect a CCID reader via USB OTG and grant the Android USB permission prompt.
 
 Runs unit and integration tests across `:core`, `:reader-desktop`, `:ui`, `:desktopApp` and Android Lint on `:androidApp`.
 
----
-
-## Building Release Packages
+### Building Release Packages
 
 | Target | Command | Output |
 |---|---|---|
@@ -155,6 +202,15 @@ Runs unit and integration tests across `:core`, `:reader-desktop`, `:ui`, `:desk
 | Android F-Droid `.apk` | `./gradlew :androidApp:assembleFdroidRelease` | `androidApp/build/outputs/apk/fdroid/release/` |
 
 To sign release Android APKs with your own keystore, set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in the environment.
+
+---
+
+## Contributing
+
+Contributions are warmly welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for how to:
+- Report a tested PC/SC or Android USB OTG reader
+- Add or improve UI translations in [`i18n/`](i18n/)
+- Submit bug fixes or pull requests
 
 ---
 
