@@ -18,6 +18,21 @@
 
 ![Editsle Preview](docs/preview.png)
 
+### Closer Look
+
+<table>
+  <tr>
+    <td width="63%" valign="top">
+      <img src="docs/preview-editor.png" alt="Hex & ASCII Memory Editor with Color States" />
+      <p align="center"><sub>16-column HEX + ASCII editor, multi-select search/replace, and 4-state byte color legend</sub></p>
+    </td>
+    <td width="37%" valign="top">
+      <img src="docs/preview-panels.png" alt="Saved Passwords & PSC Authentication" />
+      <p align="center"><sub>Saved Passwords database with one-click Use + safe PSC authentication &amp; Read-Only PIN check</sub></p>
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## Download
