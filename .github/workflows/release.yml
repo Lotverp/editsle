@@ -44,9 +44,11 @@ jobs:
 
           - target: android
             os: ubuntu-latest
-            gradle_task: :androidApp:assembleStandardRelease
+            gradle_task: :androidApp:assembleStandardRelease :androidApp:assembleFdroidRelease
             artifact_name: editsle-android
-            artifact_path: androidApp/build/outputs/apk/standard/release/*.apk
+            artifact_path: |
+              androidApp/build/outputs/apk/standard/release/*.apk
+              androidApp/build/outputs/apk/fdroid/release/*.apk
             is_android: true
 
     steps:

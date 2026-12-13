@@ -82,6 +82,12 @@ object UpdateAssetSelector {
         assets: List<GithubReleaseAsset>,
         platform: UpdateTargetPlatform,
     ): GithubReleaseAsset? {
+        if (platform == UpdateTargetPlatform.ANDROID) {
+            val apks = assets.filter { it.name.lowercase().endsWith(".apk") }
+            return apks.firstOrNull { "standard" in it.name.lowercase() }
+                ?: apks.firstOrNull { "fdroid" !in it.name.lowercase() }
+                ?: apks.firstOrNull()
+        }
         val extensions = when (platform) {
             UpdateTargetPlatform.LINUX -> listOf(".deb", ".appimage", ".tar.gz")
             UpdateTargetPlatform.WINDOWS -> listOf(".exe", ".msi", ".zip")
