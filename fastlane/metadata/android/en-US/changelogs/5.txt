@@ -1,0 +1,3 @@
+- Fixed packaged desktop language dropdown discovery when launching outside the repository
+- Cleaned Fastlane metadata for F-Droid compatibility
+- Updated README screenshots, social banner, and issue templates
