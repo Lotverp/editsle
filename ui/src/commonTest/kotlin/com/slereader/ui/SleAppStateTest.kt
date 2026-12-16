@@ -717,8 +717,7 @@ class SleAppStateTest {
                 com.slereader.ui.state.GithubReleaseAsset("editsle_1.2.0_amd64.deb", "https://example.com/deb", 42_000_000),
                 com.slereader.ui.state.GithubReleaseAsset("editsle-1.2.0.exe", "https://example.com/exe", 50_000_000),
                 com.slereader.ui.state.GithubReleaseAsset("editsle-1.2.0.dmg", "https://example.com/dmg", 48_000_000),
-                com.slereader.ui.state.GithubReleaseAsset("androidApp-fdroid-release.apk", "https://example.com/fdroid.apk", 1_550_000),
-                com.slereader.ui.state.GithubReleaseAsset("androidApp-standard-release.apk", "https://example.com/apk", 1_600_000),
+                com.slereader.ui.state.GithubReleaseAsset("androidApp-release.apk", "https://example.com/apk", 1_600_000),
             ),
         )
         assertEquals(
@@ -728,7 +727,7 @@ class SleAppStateTest {
             )?.assetName,
         )
         assertEquals(
-            "androidApp-standard-release.apk",
+            "androidApp-release.apk",
             com.slereader.ui.state.UpdateAssetSelector.parseReleaseIfNewer(
                 release, "1.1.0", com.slereader.ui.state.UpdateTargetPlatform.ANDROID,
             )?.assetName,

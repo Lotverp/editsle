@@ -36,19 +36,25 @@ jobs:
               desktopApp/build/compose/binaries/main-release/exe/*.exe
               desktopApp/build/compose/binaries/main-release/msi/*.msi
 
-          - target: macos
+          - target: macos-arm64
             os: macos-latest
             gradle_task: :desktopApp:packageReleaseDmg
-            artifact_name: editsle-macos
+            artifact_name: editsle-macos-arm64
             artifact_path: desktopApp/build/compose/binaries/main-release/dmg/*.dmg
+            dmg_suffix: arm64
+
+          - target: macos-x64
+            os: macos-15-intel
+            gradle_task: :desktopApp:packageReleaseDmg
+            artifact_name: editsle-macos-x64
+            artifact_path: desktopApp/build/compose/binaries/main-release/dmg/*.dmg
+            dmg_suffix: x64
 
           - target: android
             os: ubuntu-latest
-            gradle_task: :androidApp:assembleStandardRelease :androidApp:assembleFdroidRelease
+            gradle_task: :androidApp:assembleStandardRelease
             artifact_name: editsle-android
-            artifact_path: |
-              androidApp/build/outputs/apk/standard/release/*.apk
-              androidApp/build/outputs/apk/fdroid/release/*.apk
+            artifact_path: androidApp/build/outputs/apk/standard/release/*.apk
             is_android: true
 
     steps:
@@ -95,6 +101,14 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew ${{ matrix.gradle_task }} --no-daemon
+
+      - name: Tag macOS DMG with architecture
+        if: matrix.dmg_suffix != ''
+        shell: bash
+        run: |
+          for f in desktopApp/build/compose/binaries/main-release/dmg/*.dmg; do
+            mv "$f" "${f%.dmg}-${{ matrix.dmg_suffix }}.dmg"
+          done
 
       - name: Upload ${{ matrix.target }} artifact
         uses: actions/upload-artifact@v4
